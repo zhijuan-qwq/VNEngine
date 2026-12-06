@@ -15,9 +15,17 @@ import SaveManager from '@/save/SaveManager';
 import { LocalStorageProvider } from '@/save/SaveStorage';
 import {
   getDevicePixelRatio,
+  getDocumentSize,
   getElementById,
+  getElementSize,
+  getParentElement,
   getStorage,
+  getViewportSize,
+  getVisualViewportSize,
   isFullscreen,
+  observeFullscreen,
+  observeViewport,
+  scheduleFrame,
   setFullscreen,
 } from '@/utils/APIHelper';
 import type { EngineEvents } from '@/types/events';
@@ -45,7 +53,7 @@ export interface GameFactories {
   createApplication(config: GameConfig): Promise<Application>;
   createRenderer(options: RendererOptions): IRenderer;
   createAudio(engine: VNEngine): IAudioManager;
-  createInput(engine: VNEngine): IInputManager | null;
+  createInput(engine: VNEngine, config: GameConfig): IInputManager | null;
   createUI(engine: VNEngine, config: GameConfig): UIManager | null;
   createSave(engine: VNEngine): ISaveManager | null;
   createSettings(engine: VNEngine): SettingsManager;
@@ -73,10 +81,11 @@ const defaultFactories: GameFactories = {
       DEFAULT_MAX_SE_TRACKS,
       engine.resource as ResourceManager,
     ),
-  createInput: (engine) =>
+  createInput: (engine, config) =>
     new InputManager(engine.eventBus, {
-      width: engine.app.screen.width,
-      height: engine.app.screen.height,
+      // 初始尺寸；responsive 模式下随后由 UIManager.resize 的虚拟尺寸覆盖
+      width: config.width,
+      height: config.height,
       toLogical: (point) => engine.renderer.toLogical(point),
       // 惰性：ui 在本工厂之后才创建，点击时才求值
       isTypewriterBusy: () => engine.ui?.isBusy() ?? false,
@@ -96,13 +105,14 @@ const defaultFactories: GameFactories = {
         onSave: (slot, thumbnail) => engine.saveGame(slot, thumbnail),
         onLoad: (slot) => engine.loadGame(slot),
       },
-      // 打开存档页前由 UIManager 调用；失败时返回空串，卡片降级为无图
+      // 打开存档页前由 UIManager 调用；失败时返回空串，卡片降级为无图。
+      // UI 已是屏幕空间，必须从整屏抓帧才能保留对话框与快捷栏
       captureThumbnail: () =>
         captureThumbnail(
           engine.app,
-          engine.renderer.getSceneRoot(),
-          config.width,
-          config.height,
+          engine.renderer.getCaptureTarget(),
+          engine.app.screen.width,
+          engine.app.screen.height,
         ),
     }),
   createSave: () => new SaveManager({ storage: new LocalStorageProvider() }),
@@ -136,6 +146,20 @@ class Game {
   private state: GameStatus = 'uninitialized';
   private readonly factories: GameFactories;
 
+  /** 解除视口监听；未启用响应式或已销毁时为 null */
+  private viewportCleanup: (() => void) | null = null;
+  private viewportActive = false;
+  /** 上一次应用的画布尺寸与 DPR，用于去重 */
+  private lastViewport = { width: 0, height: 0, dpr: 0 };
+  /** 解除 fullscreenchange 订阅；未初始化/已销毁时为 null */
+  private fullscreenCleanup: (() => void) | null = null;
+  /** 取消待执行的视口应用帧；合并同一帧内的多次 resize 事件 */
+  private viewportFrame: (() => void) | null = null;
+  /** 是否已排入一帧；无 rAF 环境会同步执行，不能只靠取消句柄判重 */
+  private viewportScheduled = false;
+  /** app 是否已创建且尚未销毁；init 失败后 destroy 也要释放画布 */
+  private appLive = false;
+
   /** 订阅 `game:settings` 的 fullscreen 键。点亮时进入全屏；关闭时仅在确已全屏才退出，
    * 避免启动阶段 `emitAll` 的 `false` 误触发 `document.exitFullscreen()`。 */
   private readonly onSettingsChange = (
@@ -147,6 +171,16 @@ class Game {
     } else if (payload.value === false && isFullscreen()) {
       setFullscreen(false);
     }
+  };
+
+  /** 用户通过 Esc/手势退出全屏时把设置回写为 false，避免菜单显示与实际不符。
+   * 进入全屏由设置驱动，这里只处理退出；onSettingsChange 对 false 有 isFullscreen 守卫，不会回环。 */
+  private readonly onFullscreenChange = (): void => {
+    if (!isFullscreen() && this.settings.get().fullscreen) {
+      this.settings.onChange({ fullscreen: false });
+    }
+    // 部分平台进入/退出全屏不一定派发 resize；强制在下一帧重测一次
+    this.scheduleViewportApply();
   };
 
   constructor(factories: Partial<GameFactories> = {}) {
@@ -175,8 +209,11 @@ class Game {
 
     // 设置先于消费它的子系统（渲染/音频/UI）创建，其 get() 立即可用
     this.settings = this.factories.createSettings(this.engine);
+    // 外部退出全屏（Esc/手势）时回写设置；node 下为空操作
+    this.fullscreenCleanup = observeFullscreen(this.onFullscreenChange);
 
     this.app = await this.factories.createApplication(config);
+    this.appLive = true;
 
     this.renderer = this.factories.createRenderer({
       stage: this.app.stage,
@@ -186,15 +223,32 @@ class Game {
       height: config.height,
       scaleMode: config.scaleMode,
     });
-    this.input = this.factories.createInput(this.engine);
+
+    // 渲染器（ScaleManager）就绪后立即按实际宿主尺寸应用一次，再开始监听；
+    // 早于输入/UI/首帧，逻辑坐标与 UI 布局均不受影响。
+    // 缺省：引擎自建 canvas 时开启；embedder 自带 canvas 时保持旧的固定尺寸行为
+    const responsive = config.responsive ?? config.canvas === undefined;
+    if (responsive) {
+      this.startViewport();
+    }
+
+    this.input = this.factories.createInput(this.engine, config);
     this.audio = this.factories.createAudio(this.engine);
     this.save = this.factories.createSave(this.engine);
 
-    // UI 挂到渲染器预建的 ui 图层，并把命中层交给输入子系统
+    // UI 挂到渲染器的屏幕空间层，并把命中层交给输入子系统
     this.ui = this.factories.createUI(this.engine, config);
     if (this.ui) {
-      this.renderer.getUILayer()?.addChild(this.ui.root);
+      this.renderer.getUILayer().addChild(this.ui.root);
       this.input?.setUIRoot(this.ui.root);
+      // UI 晚于 startViewport 创建，用上次测得的尺寸补一次布局，
+      // 否则 lastViewport 去重会让 UI 永远停在构造尺寸
+      if (responsive && this.lastViewport.width > 0) {
+        this.syncUILayout({
+          width: this.lastViewport.width,
+          height: this.lastViewport.height,
+        });
+      }
     }
 
     this.script = new ScriptEngine(this.engine, this.variableStore);
@@ -259,9 +313,15 @@ class Game {
     this.eventBus.emit('game:resume', {});
   }
 
-  /** 销毁全部子系统并回到 uninitialized；未初始化时为 no-op */
+  /** 销毁全部子系统并回到 uninitialized；未初始化时只释放可能已创建的 app/监听 */
   public destroy(): void {
-    if (this.state === 'uninitialized') return;
+    // 放在状态判断之前：init 失败（仍为 uninitialized）时也要解绑监听并释放画布
+    this.stopViewport();
+    this.stopFullscreenObserver();
+    if (this.state === 'uninitialized') {
+      this.destroyApp();
+      return;
+    }
 
     this.eventBus.off('game:settings', this.onSettingsChange);
     this.eventBus.emit('game:destroy', {});
@@ -272,7 +332,7 @@ class Game {
     this.renderer.destroy();
     this.audio.destroy();
     this.resource.clear();
-    this.app.destroy(true);
+    this.destroyApp();
 
     this.input = null;
     this.ui = null;
@@ -319,6 +379,107 @@ class Game {
     void this.loadSlot(slot).catch((error: unknown) => {
       console.error('[VNEngine] load failed', error);
     });
+  }
+
+  /** 按宿主尺寸应用一次并开始监听视口变化 */
+  private startViewport(): void {
+    this.viewportActive = true;
+    this.applyViewport();
+    this.viewportCleanup = observeViewport(
+      getParentElement(this.app.canvas),
+      () => this.scheduleViewportApply(),
+    );
+  }
+
+  /** 合并同一帧内的多次视口事件，最多应用一次 */
+  private scheduleViewportApply(): void {
+    if (!this.viewportActive || this.viewportScheduled) return;
+    this.viewportScheduled = true;
+    this.viewportFrame = scheduleFrame(() => {
+      this.viewportScheduled = false;
+      this.viewportFrame = null;
+      this.applyViewport();
+    });
+  }
+
+  /** 画布铺满宿主；逻辑分辨率不变，由 ScaleManager 负责缩放/居中 */
+  private applyViewport(): void {
+    if (!this.viewportActive) return;
+
+    const size = this.measureViewport();
+    if (!size) return;
+
+    const dpr = Math.max(1, getDevicePixelRatio());
+    if (
+      size.width === this.lastViewport.width &&
+      size.height === this.lastViewport.height &&
+      dpr === this.lastViewport.dpr
+    ) {
+      return;
+    }
+
+    this.app.renderer.resize(size.width, size.height, dpr);
+    this.renderer.resize(size);
+    this.syncUILayout(size);
+    // 应用成功后才记录，避免 resize 抛错后被误判为已处理
+    this.lastViewport = { width: size.width, height: size.height, dpr };
+  }
+
+  /** UI 屏幕空间布局与命中层同帧更新；UI 未创建时为空操作 */
+  private syncUILayout(size: { width: number; height: number }): void {
+    if (!this.ui) return;
+    const virtual = this.ui.resize(size, this.renderer.getSceneFrame());
+    this.input?.setSize(virtual.width, virtual.height);
+  }
+
+  /**
+   * 依次测量：canvas 宿主 → documentElement → visualViewport → 窗口。
+   * 移动端宿主依赖 `100dvh`，全屏切换瞬间可能暂时为 0，需要后退兜底。
+   */
+  private measureViewport(): { width: number; height: number } | null {
+    const host = getParentElement(this.app.canvas);
+    const hostSize = host ? getElementSize(host) : null;
+    const size =
+      hostSize ??
+      this.firstMeasured([
+        getDocumentSize,
+        getVisualViewportSize,
+        getViewportSize,
+      ]);
+    if (!size) return null;
+    return { width: Math.round(size.width), height: Math.round(size.height) };
+  }
+
+  private firstMeasured(
+    candidates: Array<() => { width: number; height: number }>,
+  ): { width: number; height: number } | null {
+    for (const candidate of candidates) {
+      const size = candidate();
+      if (size.width > 0 && size.height > 0) return size;
+    }
+    return null;
+  }
+
+  private stopViewport(): void {
+    this.viewportActive = false;
+    this.viewportScheduled = false;
+    this.viewportFrame?.();
+    this.viewportFrame = null;
+    this.viewportCleanup?.();
+    this.viewportCleanup = null;
+    this.lastViewport = { width: 0, height: 0, dpr: 0 };
+  }
+
+  private stopFullscreenObserver(): void {
+    this.fullscreenCleanup?.();
+    this.fullscreenCleanup = null;
+  }
+
+  /** 销毁已创建的 pixi Application（含 canvas）；重复调用安全 */
+  private destroyApp(): void {
+    if (!this.appLive) return;
+    this.appLive = false;
+    this.app.destroy(true);
   }
 
   private requireSaveManager(): ISaveManager {

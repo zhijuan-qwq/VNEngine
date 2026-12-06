@@ -47,7 +47,7 @@ function makeTicker() {
   };
 }
 
-function makeRenderer(uiLayer: Container | null = null): IRenderer {
+function makeRenderer(uiLayer: Container = new Container()): IRenderer {
   return {
     update: vi.fn(),
     getState: vi.fn(),
@@ -55,6 +55,8 @@ function makeRenderer(uiLayer: Container | null = null): IRenderer {
     resize: vi.fn(),
     getUILayer: vi.fn(() => uiLayer),
     getSceneRoot: vi.fn(() => new Container()),
+    getCaptureTarget: vi.fn(() => new Container()),
+    getSceneFrame: vi.fn(() => ({ x: 0, y: 0, width: 0, height: 0 })),
     toLogical: vi.fn((point: { x: number; y: number }) => point),
     destroy: vi.fn(),
   };
@@ -65,6 +67,10 @@ function makeFakeUI(): UIManager {
     root: new Container(),
     update: vi.fn(),
     isBusy: vi.fn(() => false),
+    resize: vi.fn((size: { width: number; height: number }) => ({
+      width: size.width,
+      height: size.height,
+    })),
     destroy: vi.fn(),
   } as unknown as UIManager;
 }
@@ -72,13 +78,16 @@ function makeFakeUI(): UIManager {
 function makeFakeInput(): {
   input: IInputManager;
   setUIRoot: ReturnType<typeof vi.fn>;
+  setSize: ReturnType<typeof vi.fn>;
   destroy: ReturnType<typeof vi.fn>;
 } {
   const setUIRoot = vi.fn();
+  const setSize = vi.fn();
   const destroy = vi.fn();
   return {
-    input: { setUIRoot, destroy } as unknown as IInputManager,
+    input: { setUIRoot, setSize, destroy } as unknown as IInputManager,
     setUIRoot,
+    setSize,
     destroy,
   };
 }
@@ -101,7 +110,10 @@ function makeAudio(): IAudioManager {
 interface Harness {
   game: Game;
   ticker: { fire(deltaMS: number): void; ticker: TickerLike };
-  app: { destroy: ReturnType<typeof vi.fn> };
+  app: {
+    destroy: ReturnType<typeof vi.fn>;
+    renderer: { resize: ReturnType<typeof vi.fn> };
+  };
   renderer: IRenderer;
   audio: IAudioManager;
   emitSpy: ReturnType<typeof vi.spyOn>;
@@ -118,8 +130,15 @@ function makeHarness(options: {
 }): Harness {
   const { ticker, fire } = makeTicker();
   const appDestroy = vi.fn();
-  const app = { stage: {}, canvas: {}, ticker, destroy: appDestroy };
-  const renderer = makeRenderer(options.uiLayer ?? null);
+  const appResize = vi.fn();
+  const app = {
+    stage: {},
+    canvas: {},
+    ticker,
+    renderer: { resize: appResize },
+    destroy: appDestroy,
+  };
+  const renderer = makeRenderer(options.uiLayer ?? new Container());
   const audio = makeAudio();
   const factories: Partial<GameFactories> = {
     createApplication: async () => app as unknown as Application,
@@ -146,7 +165,7 @@ function makeHarness(options: {
   return {
     game,
     ticker: { fire, ticker },
-    app: { destroy: appDestroy },
+    app: { destroy: appDestroy, renderer: { resize: appResize } },
     renderer,
     audio,
     emitSpy,
@@ -238,7 +257,7 @@ describe('Game', () => {
       // 缺省 createUI → 走真实工厂以验证 settingsMenu.controller 接线
       const game = new Game({
         createApplication: async () => app as unknown as Application,
-        createRenderer: () => makeRenderer(null),
+        createRenderer: () => makeRenderer(),
         createAudio: () => makeAudio(),
         createInput: () => null,
         createSave: () => null,
@@ -301,7 +320,7 @@ describe('Game', () => {
       const app = { stage: {}, canvas: {}, ticker, destroy: vi.fn() };
       const game = new Game({
         createApplication: async () => app as unknown as Application,
-        createRenderer: () => makeRenderer(null),
+        createRenderer: () => makeRenderer(),
         createAudio: () => makeAudio(),
         createInput: () => null,
         createUI: () => null,
@@ -632,6 +651,417 @@ describe('Game', () => {
 
       expect(order).toEqual(['ui', 'input', 'renderer']);
       expect(h.game.ui).toBeNull();
+    });
+  });
+
+  describe('responsive viewport', () => {
+    it('should apply the measured host size before creating input', async () => {
+      const { ticker } = makeTicker();
+      const appResize = vi.fn();
+      const order: string[] = [];
+      const renderer = makeRenderer();
+      let inputConfig: GameConfig | undefined;
+      const config: GameConfig = {
+        width: 1280,
+        height: 720,
+        scaleMode: 'fit',
+        fps: 60,
+        scripts: [],
+        assets: { images: {}, audio: {}, scripts: {}, spritesheets: {} },
+      };
+
+      vi.spyOn(APIHelper, 'getParentElement').mockReturnValue(
+        {} as HTMLElement,
+      );
+      vi.spyOn(APIHelper, 'getElementSize').mockReturnValue({
+        width: 1000,
+        height: 500,
+      });
+      vi.spyOn(APIHelper, 'getDevicePixelRatio').mockReturnValue(2);
+
+      const game = new Game({
+        createApplication: async () =>
+          ({
+            stage: {},
+            canvas: {},
+            ticker,
+            renderer: { resize: appResize },
+            destroy: vi.fn(),
+          }) as unknown as Application,
+        createRenderer: () => renderer,
+        createAudio: () => makeAudio(),
+        createInput: (_engine, received) => {
+          order.push('input');
+          inputConfig = received;
+          return null;
+        },
+        createUI: () => null,
+        createSave: () => null,
+      });
+      appResize.mockImplementation(() => {
+        order.push('resize');
+      });
+
+      await game.init(config);
+
+      expect(appResize).toHaveBeenCalledWith(1000, 500, 2);
+      expect(renderer.resize).toHaveBeenCalledWith({
+        width: 1000,
+        height: 500,
+      });
+      expect(order).toEqual(['resize', 'input']);
+      expect(inputConfig).toBe(config);
+    });
+
+    it('should lay out the ui with the first measured viewport', async () => {
+      const ui = makeFakeUI();
+      const { input, setSize } = makeFakeInput();
+      const h = makeHarness({ ui, input });
+      vi.spyOn(APIHelper, 'getViewportSize').mockReturnValue({
+        width: 745,
+        height: 264,
+      });
+
+      await h.game.init(h.config);
+
+      expect(ui.resize).toHaveBeenCalledTimes(1);
+      expect(ui.resize).toHaveBeenCalledWith(
+        { width: 745, height: 264 },
+        { x: 0, y: 0, width: 0, height: 0 },
+      );
+      expect(setSize).toHaveBeenCalledWith(745, 264);
+    });
+
+    it('should align the ui with the scene frame', async () => {
+      const ui = makeFakeUI();
+      const h = makeHarness({ ui });
+      const frame = { x: 138, y: 0, width: 469, height: 264 };
+      vi.spyOn(h.renderer, 'getSceneFrame').mockReturnValue(frame);
+      vi.spyOn(APIHelper, 'getViewportSize').mockReturnValue({
+        width: 745,
+        height: 264,
+      });
+
+      await h.game.init(h.config);
+
+      expect(ui.resize).toHaveBeenCalledWith(
+        { width: 745, height: 264 },
+        frame,
+      );
+    });
+
+    it('should relayout the ui when the viewport changes', async () => {
+      const ui = makeFakeUI();
+      const { input, setSize } = makeFakeInput();
+      const h = makeHarness({ ui, input });
+      const size = vi
+        .spyOn(APIHelper, 'getViewportSize')
+        .mockReturnValue({ width: 1000, height: 500 });
+      let notify: () => void = () => {};
+      vi.spyOn(APIHelper, 'observeViewport').mockImplementation(
+        (_target, onChange) => {
+          notify = onChange;
+          return () => {};
+        },
+      );
+
+      await h.game.init(h.config);
+      expect(ui.resize).toHaveBeenCalledTimes(1);
+
+      size.mockReturnValue({ width: 745, height: 264 });
+      notify();
+
+      expect(ui.resize).toHaveBeenLastCalledWith(
+        { width: 745, height: 264 },
+        { x: 0, y: 0, width: 0, height: 0 },
+      );
+      expect(setSize).toHaveBeenLastCalledWith(745, 264);
+    });
+
+    it('should not lay out the ui when responsive is disabled', async () => {
+      const ui = makeFakeUI();
+      const h = makeHarness({ ui });
+
+      await h.game.init({ ...h.config, responsive: false });
+
+      expect(ui.resize).not.toHaveBeenCalled();
+    });
+
+    it('should fall back to the window size when the canvas has no host', async () => {
+      const h = makeHarness({});
+      vi.spyOn(APIHelper, 'getViewportSize').mockReturnValue({
+        width: 1200,
+        height: 600,
+      });
+      vi.spyOn(APIHelper, 'getDevicePixelRatio').mockReturnValue(1.5);
+
+      await h.game.init(h.config);
+
+      expect(h.app.renderer.resize).toHaveBeenCalledWith(1200, 600, 1.5);
+      expect(h.renderer.resize).toHaveBeenCalledWith({
+        width: 1200,
+        height: 600,
+      });
+    });
+
+    it('should skip unchanged sizes and reapply when the DPR changes', async () => {
+      const h = makeHarness({});
+      vi.spyOn(APIHelper, 'getViewportSize').mockReturnValue({
+        width: 1000,
+        height: 500,
+      });
+      const dpr = vi.spyOn(APIHelper, 'getDevicePixelRatio').mockReturnValue(2);
+      let notify: () => void = () => {};
+      vi.spyOn(APIHelper, 'observeViewport').mockImplementation(
+        (_target, onChange) => {
+          notify = onChange;
+          return () => {};
+        },
+      );
+
+      await h.game.init(h.config);
+      expect(h.app.renderer.resize).toHaveBeenCalledTimes(1);
+
+      notify();
+      expect(h.app.renderer.resize).toHaveBeenCalledTimes(1);
+
+      dpr.mockReturnValue(3);
+      notify();
+      expect(h.app.renderer.resize).toHaveBeenCalledTimes(2);
+      expect(h.app.renderer.resize).toHaveBeenLastCalledWith(1000, 500, 3);
+    });
+
+    it('should do nothing when no size can be measured', async () => {
+      const h = makeHarness({});
+      vi.spyOn(APIHelper, 'getViewportSize').mockReturnValue({
+        width: 0,
+        height: 0,
+      });
+
+      await h.game.init(h.config);
+
+      expect(h.app.renderer.resize).not.toHaveBeenCalled();
+      expect(h.renderer.resize).not.toHaveBeenCalled();
+    });
+
+    it('should fall back to the document size when the host reports zero', async () => {
+      const h = makeHarness({});
+      vi.spyOn(APIHelper, 'getParentElement').mockReturnValue(
+        {} as HTMLElement,
+      );
+      vi.spyOn(APIHelper, 'getElementSize').mockReturnValue(null);
+      vi.spyOn(APIHelper, 'getDocumentSize').mockReturnValue({
+        width: 1000,
+        height: 500,
+      });
+
+      await h.game.init(h.config);
+
+      expect(h.app.renderer.resize).toHaveBeenCalledWith(1000, 500, 1);
+    });
+
+    it('should coalesce viewport events into one frame', async () => {
+      const h = makeHarness({});
+      const size = vi
+        .spyOn(APIHelper, 'getViewportSize')
+        .mockReturnValue({ width: 1000, height: 500 });
+      let notify: () => void = () => {};
+      vi.spyOn(APIHelper, 'observeViewport').mockImplementation(
+        (_target, onChange) => {
+          notify = onChange;
+          return () => {};
+        },
+      );
+      const frames: FrameRequestCallback[] = [];
+      vi.stubGlobal(
+        'requestAnimationFrame',
+        (callback: FrameRequestCallback) => {
+          frames.push(callback);
+          return frames.length;
+        },
+      );
+      vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+      try {
+        await h.game.init(h.config);
+        expect(h.app.renderer.resize).toHaveBeenCalledTimes(1);
+
+        notify();
+        size.mockReturnValue({ width: 1200, height: 600 });
+        notify();
+
+        expect(frames).toHaveLength(1);
+        expect(h.app.renderer.resize).toHaveBeenCalledTimes(1);
+
+        frames[0](0);
+
+        expect(h.app.renderer.resize).toHaveBeenCalledTimes(2);
+        expect(h.app.renderer.resize).toHaveBeenLastCalledWith(1200, 600, 1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('should remeasure the viewport after fullscreen changes', async () => {
+      const h = makeHarness({});
+      const size = vi
+        .spyOn(APIHelper, 'getViewportSize')
+        .mockReturnValue({ width: 1000, height: 500 });
+      let notify: () => void = () => {};
+      vi.spyOn(APIHelper, 'observeFullscreen').mockImplementation(
+        (callback) => {
+          notify = callback;
+          return () => {};
+        },
+      );
+      vi.spyOn(APIHelper, 'isFullscreen').mockReturnValue(false);
+
+      await h.game.init(h.config);
+      expect(h.app.renderer.resize).toHaveBeenCalledTimes(1);
+
+      size.mockReturnValue({ width: 1200, height: 600 });
+      notify();
+
+      expect(h.app.renderer.resize).toHaveBeenLastCalledWith(1200, 600, 1);
+      expect(h.app.renderer.resize).toHaveBeenCalledTimes(2);
+    });
+
+    it('should detach the viewport listener on destroy', async () => {
+      const h = makeHarness({});
+      vi.spyOn(APIHelper, 'getViewportSize').mockReturnValue({
+        width: 1000,
+        height: 500,
+      });
+      let notify: () => void = () => {};
+      const cleanup = vi.fn();
+      vi.spyOn(APIHelper, 'observeViewport').mockImplementation(
+        (_target, onChange) => {
+          notify = onChange;
+          return cleanup;
+        },
+      );
+
+      await h.game.init(h.config);
+      expect(h.app.renderer.resize).toHaveBeenCalledTimes(1);
+
+      h.game.destroy();
+
+      expect(cleanup).toHaveBeenCalledTimes(1);
+      notify();
+      expect(h.app.renderer.resize).toHaveBeenCalledTimes(1);
+    });
+
+    it('should release viewport listeners when destroying after a failed init', async () => {
+      const h = makeHarness({});
+      vi.spyOn(ResourceManager.prototype, 'loadScript').mockRejectedValue(
+        new Error('broken script'),
+      );
+      vi.spyOn(APIHelper, 'getViewportSize').mockReturnValue({
+        width: 1000,
+        height: 500,
+      });
+      const cleanup = vi.fn();
+      vi.spyOn(APIHelper, 'observeViewport').mockReturnValue(cleanup);
+
+      await expect(
+        h.game.init({ ...h.config, scripts: ['broken'] }),
+      ).rejects.toThrow(/broken script/);
+      expect(h.game.status).toBe('uninitialized');
+      expect(cleanup).not.toHaveBeenCalled();
+
+      h.game.destroy();
+
+      expect(cleanup).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not observe or resize when responsive is disabled', async () => {
+      const h = makeHarness({ config: { responsive: false } });
+      const observe = vi.spyOn(APIHelper, 'observeViewport');
+      const windowSize = vi.spyOn(APIHelper, 'getViewportSize');
+
+      await h.game.init(h.config);
+
+      expect(observe).not.toHaveBeenCalled();
+      expect(windowSize).not.toHaveBeenCalled();
+      expect(h.app.renderer.resize).not.toHaveBeenCalled();
+    });
+
+    it('should keep fixed canvas by default when a canvas is supplied', async () => {
+      const h = makeHarness({ config: { canvas: {} as HTMLCanvasElement } });
+      const observe = vi.spyOn(APIHelper, 'observeViewport');
+      const windowSize = vi.spyOn(APIHelper, 'getViewportSize');
+
+      await h.game.init(h.config);
+
+      expect(observe).not.toHaveBeenCalled();
+      expect(windowSize).not.toHaveBeenCalled();
+      expect(h.app.renderer.resize).not.toHaveBeenCalled();
+    });
+
+    it('should destroy the app created before a failed init', async () => {
+      const h = makeHarness({});
+      vi.spyOn(ResourceManager.prototype, 'loadScript').mockRejectedValue(
+        new Error('broken script'),
+      );
+
+      await expect(
+        h.game.init({ ...h.config, scripts: ['broken'] }),
+      ).rejects.toThrow(/broken script/);
+      expect(h.app.destroy).not.toHaveBeenCalled();
+
+      h.game.destroy();
+      h.game.destroy();
+
+      expect(h.app.destroy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('fullscreen sync', () => {
+    it('should clear the setting when fullscreen is exited externally', async () => {
+      const h = makeHarness({});
+      let notify: () => void = () => {};
+      vi.spyOn(APIHelper, 'observeFullscreen').mockImplementation((cb) => {
+        notify = cb;
+        return () => {};
+      });
+      vi.spyOn(APIHelper, 'isFullscreen').mockReturnValue(false);
+
+      await h.game.init(h.config);
+      h.game.settings.onChange({ fullscreen: true });
+      expect(h.game.settings.get().fullscreen).toBe(true);
+
+      notify();
+
+      expect(h.game.settings.get().fullscreen).toBe(false);
+    });
+
+    it('should leave an already-false setting untouched', async () => {
+      const h = makeHarness({});
+      let notify: () => void = () => {};
+      vi.spyOn(APIHelper, 'observeFullscreen').mockImplementation((cb) => {
+        notify = cb;
+        return () => {};
+      });
+      vi.spyOn(APIHelper, 'isFullscreen').mockReturnValue(false);
+
+      await h.game.init(h.config);
+      const onChange = vi.spyOn(h.game.settings, 'onChange');
+
+      notify();
+
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('should release the fullscreen observer on destroy', async () => {
+      const h = makeHarness({});
+      const cleanup = vi.fn();
+      vi.spyOn(APIHelper, 'observeFullscreen').mockReturnValue(cleanup);
+
+      await h.game.init(h.config);
+      h.game.destroy();
+      h.game.destroy();
+
+      expect(cleanup).toHaveBeenCalledTimes(1);
     });
   });
 });

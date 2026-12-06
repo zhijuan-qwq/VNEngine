@@ -45,6 +45,8 @@ export default {
     'pointertap',
     'pointerwheel',
     'pointerupoutside',
+    'dppx',
+    'dvh',
     'relayout',
     'boldmore',
     'titlefoo',
