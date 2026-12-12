@@ -91,6 +91,7 @@ class SaveManager implements ISaveManager {
       flags: store.flags,
       bgImage: renderer.bgImage,
       characters: renderer.characters,
+      layeredScripts: engine.script.getLayeredImageScripts(),
       bgm: audio && audio.id !== '' ? audio : null,
       history,
       playTime: 0,
@@ -125,29 +126,50 @@ class SaveManager implements ISaveManager {
     const data = migrate(parsed);
     const gs = data.gameState;
 
-    // 先加载并校验脚本/control（load 失败时不改写其它子系统），再应用变量、
-    // 画面与音频；若先恢复这些状态，损坏的 control 会留下半恢复的会话。
-    const script = await engine.resource.loadScript(gs.currentScript);
-    engine.script.load(gs.currentScript, script, gs.scriptPC, gs.control);
+    // 注册表先快照再清空，读档失败时整体回滚；否则同一会话里的旧声明
+    // 会与存档声明冲突，或残留在读档后的注册表中。
+    const layeredSnapshot = engine.script.snapshotLayeredImages();
+    engine.script.resetLayeredImages();
+    try {
+      // 先加载并校验脚本/control（load 失败时不改写其它子系统），再应用变量、
+      // 画面与音频；若先恢复这些状态，损坏的 control 会留下半恢复的会话。
+      const script = await engine.resource.loadScript(gs.currentScript);
+      engine.script.load(gs.currentScript, script, gs.scriptPC, gs.control);
 
-    engine.variableStore.restore({ variables: gs.variables, flags: gs.flags });
-    engine.ui?.history?.restore(gs.history);
-    engine.renderer.setState({
-      bgImage: gs.bgImage,
-      characters: gs.characters,
-    });
+      // 存档记录了提供分层声明的脚本；只注册声明，不执行它们的解释器。
+      const registered = new Set([gs.currentScript]);
+      for (const scriptId of gs.layeredScripts ?? []) {
+        if (registered.has(scriptId)) continue;
+        registered.add(scriptId);
+        const layeredScript = await engine.resource.loadScript(scriptId);
+        engine.script.registerLayeredImageScript(scriptId, layeredScript);
+      }
 
-    if (gs.bgm && gs.bgm.id !== '') {
-      // 先触发加载 buffer，再回填进度（否则 setState 的 progress 会被忽略）
-      engine.eventBus.emit('audio:play', {
-        id: gs.bgm.id,
-        type: 'bgm',
-        loop: true,
+      engine.variableStore.restore({
+        variables: gs.variables,
+        flags: gs.flags,
       });
-      engine.audio.setState(gs.bgm);
-    } else {
-      engine.eventBus.emit('audio:stop', { type: 'bgm' });
-      engine.audio.setState(null);
+      engine.ui?.history?.restore(gs.history);
+      engine.renderer.setState({
+        bgImage: gs.bgImage,
+        characters: gs.characters,
+      });
+
+      if (gs.bgm && gs.bgm.id !== '') {
+        // 先触发加载 buffer，再回填进度（否则 setState 的 progress 会被忽略）
+        engine.eventBus.emit('audio:play', {
+          id: gs.bgm.id,
+          type: 'bgm',
+          loop: true,
+        });
+        engine.audio.setState(gs.bgm);
+      } else {
+        engine.eventBus.emit('audio:stop', { type: 'bgm' });
+        engine.audio.setState(null);
+      }
+    } catch (error) {
+      engine.script.restoreLayeredImages(layeredSnapshot);
+      throw error;
     }
   }
 

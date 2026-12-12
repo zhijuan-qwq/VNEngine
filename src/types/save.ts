@@ -18,6 +18,8 @@ export interface GameStateSnapshot {
   flags: string[];
   bgImage: string | null;
   characters: CharacterState[];
+  /** 当前提供分层声明的脚本 id；读档时静默重注册这些脚本的声明 */
+  layeredScripts?: string[];
   bgm: { id: string; progress: number } | null;
   history: DialogueEntrySnapshot[];
   playTime: number; // 累计游玩时间（毫秒）
