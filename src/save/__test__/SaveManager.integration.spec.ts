@@ -85,6 +85,7 @@ describe('SaveManager integration', () => {
     expect(source.script.getState()).toEqual({
       currentScript: 'chapter1',
       pc: 2,
+      control: { callStack: [], ifStack: [] },
     });
 
     await manager.capture(source.engine, 0);
@@ -96,6 +97,7 @@ describe('SaveManager integration', () => {
     expect(fresh.script.getState()).toEqual({
       currentScript: 'chapter1',
       pc: 2,
+      control: { callStack: [], ifStack: [] },
     });
     expect(fresh.variableStore.get('a')).toBe(1);
     expect(fresh.variableStore.get('b')).toBe(2);
@@ -136,6 +138,153 @@ describe('SaveManager integration', () => {
       text: '你好',
       mode: 'adv',
     });
+  });
+
+  it('should continue at the end of an @if block after restore', async () => {
+    const parsed = new Parser().parseScript(
+      '@set $x 10\n@if $x > 5\nHero "inside"\n@endif\nHero "after"\n',
+    );
+    const scripts = new Map([['if-save', parsed]]);
+    const manager = new SaveManager({ storage: new MemoryStorage() });
+
+    const source = makeEngine(scripts);
+    source.script.load('if-save', parsed);
+    source.script.update(); // x = 10
+    source.script.update(); // @if
+    source.script.update(); // blocks at "inside"
+    expect(source.script.getState().pc).toBe(2);
+
+    await manager.capture(source.engine, 0);
+
+    const fresh = makeEngine(scripts);
+    const says: string[] = [];
+    const errors = vi.fn();
+    fresh.engine.eventBus.on('script:say', (payload) =>
+      says.push(payload.text),
+    );
+    fresh.engine.eventBus.on('script:error', errors);
+    await manager.restore(fresh.engine, 0);
+
+    fresh.script.update(); // replays "inside"
+    fresh.engine.eventBus.emit('input:click', { x: 0, y: 0 });
+    fresh.script.update(); // @endif
+    fresh.script.update(); // "after"
+
+    expect(errors).not.toHaveBeenCalled();
+    expect(says).toEqual(['inside', 'after']);
+  });
+
+  it('should return from an @call after restore', async () => {
+    const parsed = new Parser().parseScript(
+      '@jump main\n@label sub\nHero "in sub"\n@return\n' +
+        '@label main\n@call sub\nHero "after"\n@end\n',
+    );
+    const scripts = new Map([['call-save', parsed]]);
+    const manager = new SaveManager({ storage: new MemoryStorage() });
+
+    const source = makeEngine(scripts);
+    source.script.load('call-save', parsed);
+    source.script.update(); // @jump main
+    source.script.update(); // @label main
+    source.script.update(); // @call sub
+    source.script.update(); // @label sub
+    source.script.update(); // blocks at "in sub"
+
+    await manager.capture(source.engine, 0);
+
+    const fresh = makeEngine(scripts);
+    const says: string[] = [];
+    const errors = vi.fn();
+    fresh.engine.eventBus.on('script:say', (payload) =>
+      says.push(payload.text),
+    );
+    fresh.engine.eventBus.on('script:error', errors);
+    await manager.restore(fresh.engine, 0);
+
+    fresh.script.update(); // replays "in sub"
+    fresh.engine.eventBus.emit('input:click', { x: 0, y: 0 });
+    fresh.script.update(); // @return
+    fresh.script.update(); // "after"
+
+    expect(errors).not.toHaveBeenCalled();
+    expect(says).toEqual(['in sub', 'after']);
+  });
+
+  it('should restore both an @if block and an active @call', async () => {
+    const parsed = new Parser().parseScript(
+      '@set $x 10\n@if $x > 5\n@call sub\nHero "after call"\n@endif\n' +
+        'Hero "end"\n@label sub\nHero "in sub"\n@return\n',
+    );
+    const scripts = new Map([['nested-save', parsed]]);
+    const manager = new SaveManager({ storage: new MemoryStorage() });
+
+    const source = makeEngine(scripts);
+    source.script.load('nested-save', parsed);
+    source.script.update(); // x = 10
+    source.script.update(); // @if
+    source.script.update(); // @call sub
+    source.script.update(); // @label sub
+    source.script.update(); // blocks at "in sub"
+
+    await manager.capture(source.engine, 0);
+
+    const fresh = makeEngine(scripts);
+    const says: string[] = [];
+    const errors = vi.fn();
+    fresh.engine.eventBus.on('script:say', (payload) =>
+      says.push(payload.text),
+    );
+    fresh.engine.eventBus.on('script:error', errors);
+    await manager.restore(fresh.engine, 0);
+
+    fresh.script.update(); // replays "in sub"
+    fresh.engine.eventBus.emit('input:click', { x: 0, y: 0 });
+    fresh.script.update(); // @return
+    fresh.script.update(); // blocks at "after call"
+    fresh.engine.eventBus.emit('input:click', { x: 0, y: 0 });
+    fresh.script.update(); // @endif
+    fresh.script.update(); // "end"
+
+    expect(errors).not.toHaveBeenCalled();
+    expect(says).toEqual(['in sub', 'after call', 'end']);
+  });
+
+  it('should rebuild the if stack for a legacy save without control', async () => {
+    const parsed = new Parser().parseScript(
+      '@set $x 10\n@if $x > 5\nHero "inside"\n@endif\nHero "after"\n',
+    );
+    const scripts = new Map([['legacy-save', parsed]]);
+    const storage = new MemoryStorage();
+    const manager = new SaveManager({ storage });
+
+    const source = makeEngine(scripts);
+    source.script.load('legacy-save', parsed);
+    source.script.update(); // x = 10
+    source.script.update(); // @if
+    source.script.update(); // blocks at "inside"
+
+    await manager.capture(source.engine, 0);
+    const raw = JSON.parse(storage.getItem('save_0') as string);
+    delete raw.gameState.control;
+    raw.version = 1;
+    storage.setItem('save_0', JSON.stringify(raw));
+
+    const fresh = makeEngine(scripts);
+    const says: string[] = [];
+    const errors = vi.fn();
+    fresh.engine.eventBus.on('script:say', (payload) =>
+      says.push(payload.text),
+    );
+    fresh.engine.eventBus.on('script:error', errors);
+    await manager.restore(fresh.engine, 0);
+
+    fresh.script.update(); // replays "inside"
+    fresh.engine.eventBus.emit('input:click', { x: 0, y: 0 });
+    fresh.script.update(); // @endif
+    fresh.script.update(); // "after"
+
+    expect(errors).not.toHaveBeenCalled();
+    expect(says).toEqual(['inside', 'after']);
   });
 
   it('should reject an empty slot', async () => {

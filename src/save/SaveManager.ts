@@ -8,7 +8,7 @@ import type {
 import type { StorageProvider } from './SaveStorage';
 
 /** 存档格式版本（架构文档 §9.3 / §14.3） */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 const SLOT_KEY_PREFIX = 'save_';
 const DEFAULT_SLOT_COUNT = 12;
@@ -24,7 +24,8 @@ export interface SaveManagerOptions {
 
 /**
  * 版本迁移：校验存档结构并（未来）按版本逐级升级。
- * 当前仅 v1，无升级步骤；未来在末尾按 version 循环转换数据结构。
+ * 当前为 v2（新增可选的 control），v1 无需转换即可读取；
+ * 未来在末尾按 version 循环转换数据结构。
  */
 export function migrate(raw: unknown): SaveData {
   if (typeof raw !== 'object' || raw === null) {
@@ -47,9 +48,9 @@ export function migrate(raw: unknown): SaveData {
  *
  * 保存的执行位置是被阻塞指令的下标（`script.pc` 在等待期返回阻塞命令而不是其
  * 之后），因此阻塞在 `@say`/`@choice`/`@wait` 上时读档会重放该命令；`@wait`
- * 会重新计满整个时长。已知限制：在 `@if` 块内或 `@call` 被调函数内存档仍会丢
- * 失分支匹配态/调用栈，读档重放到块尾的 `@endif`/`@return` 时将以 `script:error`
- * 停机。thumbnail/playTime 尚未接线，暂存空值。
+ * 会重新计满整个时长。`control` 一并保存分支状态与调用栈，读档可在 `@if` 块内、
+ * `@call` 子流程内继续。旧存档没有 `control`：可重建未闭合的 `@if`，但落在活动
+ * `@call` 内时无法恢复返回地址。thumbnail/playTime 尚未接线，暂存空值。
  */
 class SaveManager implements ISaveManager {
   private readonly storage: StorageProvider;
@@ -85,6 +86,7 @@ class SaveManager implements ISaveManager {
     const gameState: GameStateSnapshot = {
       currentScript: script.currentScript,
       scriptPC: script.pc,
+      control: script.control,
       variables: store.variables,
       flags: store.flags,
       bgImage: renderer.bgImage,
@@ -145,7 +147,7 @@ class SaveManager implements ISaveManager {
     }
 
     const script = await engine.resource.loadScript(gs.currentScript);
-    engine.script.load(gs.currentScript, script, gs.scriptPC);
+    engine.script.load(gs.currentScript, script, gs.scriptPC, gs.control);
   }
 
   public list(): SaveSlotInfo[] {

@@ -1,4 +1,5 @@
 import type { CharacterState, VNEngine } from './engine';
+import type { ControlState } from '@/script/Interpreter';
 
 export interface SaveData {
   version: number;
@@ -11,6 +12,8 @@ export interface SaveData {
 export interface GameStateSnapshot {
   currentScript: string;
   scriptPC: number;
+  /** 分支/调用栈；旧存档缺省，读档时按 pc 重建 ifStack */
+  control?: ControlState;
   variables: Record<string, unknown>;
   flags: string[];
   bgImage: string | null;
