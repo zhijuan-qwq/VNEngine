@@ -4,6 +4,7 @@ import { captureThumbnail } from '@/renderer/thumbnail';
 import AudioManager from '@/audio/AudioManager';
 import ResourceManager from '@/resource/ResourceManager';
 import ScriptEngine from '@/script/ScriptEngine';
+import LayeredImageRegistry from '@/script/LayeredImageRegistry';
 import VariableStore from '@/script/VariableStore';
 import EventBus from '@/core/EventBus';
 import PluginManager from '@/core/PluginManager';
@@ -130,6 +131,8 @@ class Game {
   public updater!: Updater;
   public renderer!: IRenderer;
   public script!: ScriptEngine;
+  /** 分层立绘声明注册表；Renderer 与 ScriptEngine 共享同一实例 */
+  public layeredImages!: LayeredImageRegistry;
   public audio!: IAudioManager;
   public resource!: ResourceManager;
   public plugins!: PluginManager;
@@ -206,6 +209,7 @@ class Game {
     this.eventBus.on('game:settings', this.onSettingsChange);
     this.variableStore = new VariableStore();
     this.resource = new ResourceManager(this.eventBus, config.assets);
+    this.layeredImages = new LayeredImageRegistry();
 
     // 设置先于消费它的子系统（渲染/音频/UI）创建，其 get() 立即可用
     this.settings = this.factories.createSettings(this.engine);
@@ -222,6 +226,7 @@ class Game {
       width: config.width,
       height: config.height,
       scaleMode: config.scaleMode,
+      layeredImages: this.layeredImages,
     });
 
     // 渲染器（ScaleManager）就绪后立即按实际宿主尺寸应用一次，再开始监听；
@@ -251,7 +256,11 @@ class Game {
       }
     }
 
-    this.script = new ScriptEngine(this.engine, this.variableStore);
+    this.script = new ScriptEngine(
+      this.engine,
+      this.variableStore,
+      this.layeredImages,
+    );
 
     this.plugins = new PluginManager(this.engine);
     this.plugins.loadAll(config.plugins ?? []);
@@ -332,6 +341,7 @@ class Game {
     this.renderer.destroy();
     this.audio.destroy();
     this.resource.clear();
+    this.layeredImages.clear();
     this.destroyApp();
 
     this.input = null;
