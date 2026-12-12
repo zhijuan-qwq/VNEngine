@@ -273,12 +273,12 @@ Renderer（依赖经构造函数注入）
 ├── layers: LayerStack               // 场景根 + 图层 Container（zIndex 排序），是 viewport 的子节点
 ├── uiLayer: Container               // 屏幕空间 UI 根，不受场景缩放与遮罩影响
 ├── scale: ScaleManager              // 缩放适配（作用于 sceneRoot）
-├── characters: CharacterRegistry    // 角色 → pixi Sprite 生命周期
+├── characters: CharacterRegistry    // 普通立绘 Sprite / 分层角色 Container 生命周期
 ├── backgrounds: BackgroundManager   // 背景切换（淡入淡出）
 ├── effects: EffectManager           // shake/flash/snow/rain
 ├── tweens: TweenEngine              // 补间（由 update(dt) 驱动）
 │
-├── constructor({ stage, eventBus, resource, width, height, scaleMode, onError? })
+├── constructor({ stage, eventBus, resource, width, height, scaleMode, layeredImages?, onError? })
 │                                    // 构建 sceneRoot → viewport（含逻辑尺寸遮罩）→ LayerStack，
 │                                    // 以及挂在 stage 上的 uiLayer；订阅 bg/character/effect 事件
 ├── update(dt): void                 // 驱动 tween → 特效
@@ -619,6 +619,7 @@ interface Script {
   commands: Command[];
   labels: Map<string, number>; // 标签名 → 命令索引
   metadata: Record<string, string>; // @author / @version / @title
+  layeredImages: Map<string, LayeredImageDecl>; // @layeredImage 声明
 }
 
 interface Command {
@@ -695,8 +696,8 @@ step():
        仅当 state 既非 'idle' 也非 'waiting' 时触发 script:end（endScript 幂等），返回
   2. 若 state === 'waiting' → 跳过（等待中的最后一条命令尚未结束，脚本不得提前收尾）
   3. 获取 commands[pc]，发射 script:command { cmd, args }（含流程命令；args 为共享引用）
-  4. 流程命令（@label/@jump/@call/@return/@if/@elseif/@else/@endif/@end）由
-     Interpreter 内部直接处理，不经过 CommandRegistry
+  4. 流程命令（@label/@layeredImage/@jump/@call/@return/@if/@elseif/@else/@endif/@end）由
+     Interpreter 内部直接处理，不经过 CommandRegistry（@layeredImage 为空操作）
   5. 其余命令 → 执行 CommandRegistry.execute(cmd, context)
   6. pc++
   7. 若 pc >= commands.length 且未处于 'waiting' → 触发 script:end
@@ -775,9 +776,9 @@ class CommandRegistry {
 
 内置命令实现位于 `src/script/commands/`（`state.ts` 变量/旗标、`presentation.ts` 表现、`dialogue.ts` 对话/阻塞），通过 `registerBuiltinCommands(registry)` 统一注册到 `CommandRegistry`。handler 通过 `ScriptContext` 读写 `VariableStore`、向 `eventBus` 发射事件，并调用 `interpreter.wait()` 阻塞等待用户输入（见 §5.5）。
 
-上表仅列出注册表内的命令。流程命令 `@label`/`@jump`/`@call`/`@return`/`@if`/`@elseif`/`@else`/`@endif`/`@end`
-不注册为 handler，由 Interpreter 内部直接处理（见 §5.5）；`@choice … @endchoice` 由 Parser 折叠为单条
-`choice` 命令。
+上表仅列出注册表内的命令。流程命令 `@label`/`@layeredImage`/`@jump`/`@call`/`@return`/`@if`/`@elseif`/`@else`/`@endif`/`@end`
+不注册为 handler，由 Interpreter 内部直接处理（见 §5.5）；`@layeredImage … @endlayeredImage` 由 Parser 折叠为一条空操作的
+`layeredImage` 命令，`@choice … @endchoice` 折叠为单条 `choice` 命令。
 
 ### 5.7 自定义命令扩展示例
 
@@ -1372,7 +1373,7 @@ src/
 │   ├── Renderer.ts                # 渲染门面（LayerStack + 角色/背景/特效/tween，订阅渲染事件）
 │   ├── LayerStack.ts              # 图层栈（zIndex 排序的 pixi Container）
 │   ├── ScaleManager.ts            # 缩放适配（fit|stretch|fixed）
-│   ├── CharacterRegistry.ts       # 角色 → Sprite 生命周期（show/hide/move/sprite）
+│   ├── CharacterRegistry.ts       # 角色生命周期（普通 Sprite / 分层 Container，show/hide/move/sprite）
 │   ├── BackgroundManager.ts       # 背景切换（新图覆盖 + 旧图淡出）
 │   ├── EffectManager.ts           # 画面特效调度（shake/flash/snow/rain）
 │   ├── spriteResolver.ts          # 立绘/背景纹理解析链（图集帧 → 散图）
@@ -1390,6 +1391,7 @@ src/
 │   ├── parser.d.ts                # 生成解析器的 TypeScript 类型声明
 │   ├── Parser.ts                  # 薄封装层，parseScript() 返回 Script
 │   ├── ScriptEngine.ts            # 脚本引擎（Interpreter 门面，脚本由资源系统解析并缓存）
+│   ├── LayeredImageRegistry.ts    # @layeredImage 声明注册表（跨脚本累积/快照回滚）
 │   ├── VariableStore.ts            # 变量与旗标存储
 │   ├── Interpreter.ts             # 脚本解释器
 │   ├── CommandRegistry.ts         # 命令注册表
@@ -1770,6 +1772,7 @@ interface Script {
   commands: Command[];
   labels: Map<string, number>; // 标签名 → commands 索引
   metadata: Record<string, string>; // @author / @version / @title 的原始字符串值
+  layeredImages: Map<string, LayeredImageDecl>; // @layeredImage 声明
 }
 
 interface Command {
