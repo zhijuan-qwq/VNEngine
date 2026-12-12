@@ -725,9 +725,10 @@ step():
 非法值（负数、越界、非整数）需在装载阶段而非首次 `step()` 时暴露。`load` 会先校验再取消挂起的等待
 （`eventBus.off` + cleanup），避免旧脚本的监听器/定时器跨脚本串扰。
 
-`control` 是 `{ callStack, ifStack }` 的结构拷贝（`ControlState`），随存档保存。传入时逐帧校验后恢复，
-让读档能在 `@if`/`@elseif`/`@else` 块内和 `@call` 子流程内继续；不传（旧存档）时 `callStack` 置空，
-并按 `startPc` 之前的指令重建未闭合的 `ifStack`（旧存档落在活动 `@call` 内的返回地址无法恢复）。
+`control` 是 `{ callStack, ifStack }` 的结构拷贝（`ControlState`），随存档保存。传入时逐帧校验后恢复
+（要求 `returnPc` 紧跟一条 `@call`，`ifDepth` 不超过当前 `ifStack` 深度），让读档能在
+`@if`/`@elseif`/`@else` 块内和 `@call` 子流程内继续；不传（旧存档）时 `callStack` 置空，并按
+`startPc` 之前的指令重建未闭合的 `ifStack`（旧存档落在活动 `@call` 内的返回地址无法恢复）。
 校验/重建都发生在改写解释器状态之前，失败时抛出 `phase: 'load'` 的 `VNScriptError`，不破坏当前运行。
 
 **等待期 `getPc()`：** 处于 `'waiting'` 时 `pc` 已指向阻塞命令之后，直接暴露会让存档恢复到错误位置，
@@ -1256,17 +1257,18 @@ Game.loadSlot(slot)
 SaveManager.restore(engine, slot):
   1. saveData = storage.getItem(`save_${slot}`)；空槽抛错，解析失败视为损坏
   2. migrate(saveData)：校验版本，高于当前 SAVE_VERSION 抛错
-  3. 恢复各子系统状态（顺序敏感）：
+  3. 先加载并校验脚本（失败时不改写其它子系统）：
+     a. script = await resourceManager.loadScript(gs.currentScript)
+        // loadScript 命中缓存则直接返回，不重复 fetch / 解析
+     b. scriptEngine.load(gs.currentScript, script, gs.scriptPC, gs.control)
+        // 传入 control 恢复分支/调用栈；旧存档缺省时重建 ifStack
+        // control 非法时抛出 phase: 'load' 的错误，变量/画面/音频尚未被覆盖
+  4. 再恢复其余子系统状态：
      a. variableStore.restore({ variables: gs.variables, flags: gs.flags })
-        // 变量先于脚本 load，分支条件按恢复后的变量求值
      b. ui.history.restore(gs.history)
      c. renderer.setState({ bgImage: gs.bgImage, characters: gs.characters })
      d. 有 bgm → emit('audio:play', { id, type: 'bgm', loop: true }) 触发加载 buffer，
         再 audio.setState(gs.bgm)；无 bgm → emit('audio:stop', { type: 'bgm' }) + setState(null)
-     e. script = await resourceManager.loadScript(gs.currentScript)
-        // loadScript 命中缓存则直接返回，不重复 fetch / 解析
-     f. scriptEngine.load(gs.currentScript, script, gs.scriptPC, gs.control)
-        // 传入 control 恢复分支/调用栈；旧存档缺省时重建 ifStack
 ```
 
 读档的资源预加载优先走 pixi `Assets` 缓存（`Assets.cache`）与 `ResourceManager.cache`，命中则跳过网络请求。版本迁移由 `migrate(saveData)` 工具函数处理，按版本号逐级转换数据格式。
