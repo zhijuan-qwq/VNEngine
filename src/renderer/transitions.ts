@@ -1,4 +1,4 @@
-import type { Sprite } from 'pixi.js';
+import type { Container } from 'pixi.js';
 import type { EasingFn } from '@/types/engine';
 import { easeOut } from '@/utils/easing';
 import type { TweenEngine } from './tween';
@@ -70,7 +70,7 @@ export interface LeaveSpec {
 /** 入场转场；结束后视图销毁由调用方负责 */
 export function playEnter(
   tweens: TweenEngine,
-  view: Sprite,
+  view: Container,
   kind: TransitionKind,
   spec: EnterSpec,
 ): void {
@@ -111,12 +111,12 @@ export function playEnter(
 /** 退场转场：先销毁视图再回调 onComplete */
 export function playLeave(
   tweens: TweenEngine,
-  view: Sprite,
+  view: Container,
   kind: TransitionKind,
   spec: LeaveSpec,
 ): void {
   const finish = (): void => {
-    view.destroy();
+    view.destroy({ children: true });
     spec.onComplete?.();
   };
   const duration = spec.duration;

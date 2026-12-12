@@ -2,11 +2,13 @@ import { Container, Graphics } from 'pixi.js';
 import type { PointData } from 'pixi.js';
 import type EventBus from '@/core/EventBus';
 import type {
+  CharacterState,
   IRenderer,
   RendererState,
   ScaleMode,
   SceneFrame,
 } from '@/types/engine';
+import LayeredImageRegistry from '@/script/LayeredImageRegistry';
 import type { EngineEvents } from '@/types/events';
 import BackgroundManager from './BackgroundManager';
 import CharacterRegistry from './CharacterRegistry';
@@ -30,6 +32,8 @@ export interface RendererOptions {
   width: number;
   height: number;
   scaleMode: ScaleMode;
+  /** 分层立绘声明；缺省时使用空注册表（测试可省略） */
+  layeredImages?: LayeredImageRegistry;
   /** 资源缺失等异步失败，缺省 console.warn */
   onError?(error: unknown): void;
 }
@@ -97,6 +101,8 @@ export class Renderer implements IRenderer {
       size: this.size,
       resolveTexture: (id, sprite) =>
         resolveCharacterTexture(options.resource, id, sprite),
+      resolveImage: (assetId) => options.resource.loadImage(assetId),
+      layeredImages: options.layeredImages ?? new LayeredImageRegistry(),
       onError: options.onError,
     });
     this.effects = new EffectManager({
@@ -124,6 +130,10 @@ export class Renderer implements IRenderer {
   public setState(state: RendererState): void {
     this.backgrounds.setState(state.bgImage);
     this.characters.setState(state.characters);
+  }
+
+  public getCharacterState(id: string): CharacterState | null {
+    return this.characters.getCharacterState(id);
   }
 
   public resize(containerSize: Size): void {
@@ -188,14 +198,34 @@ export class Renderer implements IRenderer {
         payload.easing,
       ),
     );
-    this.subscribe(eventBus, 'character:sprite', (payload) =>
-      this.characters.changeSprite(
-        payload.id,
-        payload.sprite,
-        payload.transition,
-        payload.duration,
-      ),
-    );
+    this.subscribe(eventBus, 'character:sprite', (payload) => {
+      if (this.characters.isLayered(payload.id)) {
+        if (!payload.layers) {
+          this.characters.reportError(
+            new Error(
+              `character:sprite for layered character "${payload.id}" ` +
+                'is missing layers.',
+            ),
+          );
+          return;
+        }
+        this.characters.changeLayers(
+          payload.id,
+          payload.layers,
+          payload.transition,
+          payload.duration,
+        );
+        return;
+      }
+      if (payload.sprite !== undefined) {
+        this.characters.changeSprite(
+          payload.id,
+          payload.sprite,
+          payload.transition,
+          payload.duration,
+        );
+      }
+    });
     this.subscribe(eventBus, 'effect:play', (payload) =>
       this.effects.play(payload),
     );
