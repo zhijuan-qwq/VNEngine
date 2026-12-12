@@ -56,14 +56,6 @@ export class LayeredImageRegistry {
     return this.byId.get(id)?.decl ?? null;
   }
 
-  public has(id: string): boolean {
-    return this.byId.has(id);
-  }
-
-  public all(): LayeredImageDecl[] {
-    return [...this.byId.values()].map((entry) => entry.decl);
-  }
-
   /** 当前提供声明的脚本 id（按注册顺序） */
   public scriptIds(): string[] {
     return [...this.byScript.keys()];
@@ -89,10 +81,6 @@ export class LayeredImageRegistry {
         new Map(decls),
       ]),
     );
-  }
-
-  public removeScript(scriptId: string): void {
-    this.dropScript(scriptId);
   }
 
   public clear(): void {
