@@ -4,8 +4,8 @@ import CommandRegistry from '@/script/CommandRegistry';
 import VariableStore from '@/script/VariableStore';
 import type { Interpreter } from '@/script/Interpreter';
 import { registerBuiltinCommands } from '@/script/commands';
-import type { ScriptContext } from '@/types/script';
-import type { VNEngine } from '@/types/engine';
+import type { LayeredImageDecl, ScriptContext } from '@/types/script';
+import type { CharacterState, VNEngine } from '@/types/engine';
 
 export interface CommandWaitState {
   event: string | undefined;
@@ -22,9 +22,24 @@ export interface CommandEnv {
   jumps: string[];
 }
 
-export function makeCommandEnv(): CommandEnv {
+export interface CommandEnvOptions {
+  layeredImages?: Map<string, LayeredImageDecl>;
+  characters?: Record<string, CharacterState>;
+}
+
+export function makeCommandEnv(options: CommandEnvOptions = {}): CommandEnv {
   const bus = new EventBus<EngineEvents>();
-  const engine = { eventBus: bus } as unknown as VNEngine;
+  const layeredImages = options.layeredImages ?? new Map();
+  const characters = options.characters ?? {};
+  const engine = {
+    eventBus: bus,
+    script: {
+      getLayeredImage: (id: string) => layeredImages.get(id) ?? null,
+    },
+    renderer: {
+      getCharacterState: (id: string) => characters[id] ?? null,
+    },
+  } as unknown as VNEngine;
   const store = new VariableStore();
   const registry = new CommandRegistry();
   const wait: CommandWaitState = {
