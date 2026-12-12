@@ -617,4 +617,72 @@ describe('ScriptEngine', () => {
       expect(freshSayTexts).toEqual(['branch line', 'end']);
     });
   });
+
+  describe('layered image registry', () => {
+    const declSource = (id: string): string =>
+      `@layeredImage ${id}\n  always body\n@endlayeredImage\n`;
+
+    it('should register declarations and skip the declaration command', () => {
+      engine.load(
+        'a',
+        makeScript(`${declSource('layered_a')}@say Hero "hi"\n`),
+      );
+
+      expect(engine.getLayeredImage('layered_a')).toMatchObject({
+        id: 'layered_a',
+      });
+      expect(engine.getLayeredImageScripts()).toEqual(['a']);
+      expect(() => engine.update()).not.toThrow();
+      expect(() => engine.update()).not.toThrow();
+    });
+
+    it('should accumulate declarations from different scripts', () => {
+      engine.load('a', makeScript(declSource('layered_a')));
+      engine.load('b', makeScript(declSource('layered_b')));
+
+      expect(engine.getLayeredImage('layered_a')).not.toBeNull();
+      expect(engine.getLayeredImage('layered_b')).not.toBeNull();
+      expect(engine.getLayeredImageScripts()).toEqual(['a', 'b']);
+    });
+
+    it('should replace one script declarations when reloading it', () => {
+      engine.load('a', makeScript(declSource('layered_a')));
+      engine.load('a', makeScript(declSource('layered_next')));
+
+      expect(engine.getLayeredImage('layered_a')).toBeNull();
+      expect(engine.getLayeredImage('layered_next')).not.toBeNull();
+      expect(engine.getLayeredImageScripts()).toEqual(['a']);
+    });
+
+    it('should reject the same id from two scripts without half-registering', () => {
+      engine.load('a', makeScript(declSource('layered_a')));
+
+      expect(() =>
+        engine.load('b', makeScript(declSource('layered_a'))),
+      ).toThrow(VNScriptError);
+      expect(engine.getLayeredImageScripts()).toEqual(['a']);
+    });
+
+    it('should register declarations without executing the script', () => {
+      const script = makeScript(`${declSource('layered_a')}@say Hero "hi"\n`);
+      const say = vi.fn();
+      bus.on('script:say', say);
+
+      engine.registerLayeredImageScript('extra', script);
+
+      expect(engine.getLayeredImage('layered_a')).not.toBeNull();
+      expect(engine.getState().currentScript).toBe('');
+      expect(say).not.toHaveBeenCalled();
+    });
+
+    it('should snapshot, reset and restore declarations for save rollback', () => {
+      engine.load('a', makeScript(declSource('layered_a')));
+      const snapshot = engine.snapshotLayeredImages();
+      engine.resetLayeredImages();
+      expect(engine.getLayeredImageScripts()).toEqual([]);
+
+      engine.restoreLayeredImages(snapshot);
+      expect(engine.getLayeredImage('layered_a')).not.toBeNull();
+    });
+  });
 });

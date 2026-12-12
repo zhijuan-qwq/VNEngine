@@ -17,6 +17,13 @@ export interface MatchedArgs {
   /** 按槽位编号排列；未填的槽位是 undefined */
   positional: unknown[];
   options: Record<string, unknown>;
+  /** allowExtraOptions 开启时，未声明的非数字键放在这里 */
+  extra: Record<string, unknown>;
+}
+
+export interface MatchArgsOptions {
+  /** 未声明的键值参数不报错，放入 extra（值不校验） */
+  allowExtraOptions?: boolean;
 }
 
 interface DurationLiteral {
@@ -89,7 +96,7 @@ function isOneOf(names: readonly string[]): (value: unknown) => boolean {
     typeof value === 'string' && names.includes(value as string);
 }
 
-function formatValue(value: unknown): string {
+export function formatValue(value: unknown): string {
   if (typeof value === 'string') return JSON.stringify(value);
   if (isDurationLiteral(value)) return `${value.value}${value.unit}`;
   return String(value);
@@ -121,6 +128,10 @@ export const TRANSITION: ValueMatcher = {
   test: isOneOf(TRANSITION_NAMES),
 };
 
+export function isTransitionName(value: string): boolean {
+  return (TRANSITION_NAMES as readonly string[]).includes(value);
+}
+
 export const EASING: ValueMatcher = {
   label: `an easing name (${EASING_NAMES.join(', ')})`,
   test: isOneOf(EASING_NAMES),
@@ -140,6 +151,7 @@ export function matchArgs(
   directive: string,
   args: Record<string, unknown>,
   schema: CommandSchema,
+  matchOptions?: MatchArgsOptions,
 ): MatchedArgs {
   const rawPositional: unknown[] = [];
   for (let i = 0; args[String(i)] !== undefined; i += 1) {
@@ -162,10 +174,15 @@ export function matchArgs(
   }
 
   const options: Record<string, unknown> = {};
+  const extra: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(args)) {
     if (/^[0-9]+$/.test(key)) continue;
     const matcher = schema.options?.[key];
     if (!matcher) {
+      if (matchOptions?.allowExtraOptions) {
+        extra[key] = value;
+        continue;
+      }
       throw new Error(`@${directive}: unknown parameter "${key}".`);
     }
     if (!matcher.test(value)) {
@@ -177,7 +194,7 @@ export function matchArgs(
     options[key] = value;
   }
 
-  return { positional, options };
+  return { positional, options, extra };
 }
 
 /** schema 已保证是合法时长；这里只做单位换算 */

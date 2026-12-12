@@ -39,6 +39,7 @@ export default {
     'dedup',
     'fadein',
     'endchoice',
+    'endlayered',
     'titlefoo',
     'unstub',
     'updatables',

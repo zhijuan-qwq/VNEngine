@@ -24,6 +24,7 @@ interface Script {
   commands: Command[];
   labels: Map<string, number>; // 标签名 → commands 下标
   metadata: Record<string, string>; // @title / @author / @version 的原始值
+  layeredImages: Map<string, LayeredImageDecl>; // @layeredImage 声明的角色
 }
 
 interface Command {
@@ -39,7 +40,8 @@ interface Command {
 - 键值参数以参数名为键；
 - 时长写成 `{ value, unit }`，例如 `500ms` 是 `{ value: 500, unit: "ms" }`；时长参数必须带单位，裸数字会在命令层被拒绝；
 - 表达式是节点树，不是字符串；
-- `@choice` 整块折叠成一条 `choice` 指令，选项放在 `args.choices`。
+- `@choice` 整块折叠成一条 `choice` 指令，选项放在 `args.choices`；
+- `@layeredImage` 整块折叠成一条 `layeredImage` 指令，声明数据放在 `args.stack` 与 `args.presets`；每条 always/组/变体/预设都带 `line`，供加载期报错定位。
 
 几个例子：
 
@@ -79,8 +81,10 @@ interface Command {
 `ScriptEngine.load()` 遍历所有指令，检查 `type` 是否在命令注册表里，或者是否属于流程指令白名单：
 
 ```text
-label / jump / call / return / if / elseif / else / endif / end
+label / layeredImage / jump / call / return / if / elseif / else / endif / end
 ```
+
+`layeredImage` 和 `label` 一样是空操作：执行到该行只前进 `pc`，声明已在解析和加载阶段收集。
 
 不认识的指令会报错，例如：
 
@@ -191,20 +195,22 @@ engine.script.commandRegistry.register({
 
 各指令产生的子系统事件：
 
-| 指令                                                   | 事件                                             | 字段                                                |
-| ------------------------------------------------------ | ------------------------------------------------ | --------------------------------------------------- |
-| `@bg`                                                  | `bg:change`                                      | `{ id, transition?, duration? }`                    |
-| `@show`                                                | `character:show`                                 | `{ id, position, sprite?, transition?, duration? }` |
-| `@hide`                                                | `character:hide`                                 | `{ id, transition?, duration? }`                    |
-| `@move`                                                | `character:move`                                 | `{ id, position, duration?, easing? }`              |
-| `@sprite`                                              | `character:sprite`                               | `{ id, sprite, transition?, duration? }`            |
-| `@playBgm` / `@playSe` / `@playVoice` / `@playAmbient` | `audio:play`                                     | `{ id, type, loop?, loopCount?, fadeIn?, volume? }` |
-| `@stopBgm` / `@stopAmbient`                            | `audio:stop`                                     | `{ type, fadeOut? }`                                |
-| `@shake` / `@flash` / `@snow` / `@rain`                | `effect:play`                                    | `{ type, duration?, intensity?, color?, density? }` |
-| `@stopEffect`                                          | `effect:stop`                                    | 无                                                  |
-| `@choice`                                              | `script:choice`，选中后 `script:choice:selected` | 见上表                                              |
+| 指令                                                   | 事件                                             | 字段                                                         |
+| ------------------------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------ |
+| `@bg`                                                  | `bg:change`                                      | `{ id, transition?, duration? }`                             |
+| `@show`                                                | `character:show`                                 | `{ id, position, sprite?, layers?, transition?, duration? }` |
+| `@hide`                                                | `character:hide`                                 | `{ id, transition?, duration? }`                             |
+| `@move`                                                | `character:move`                                 | `{ id, position, duration?, easing? }`                       |
+| `@sprite`                                              | `character:sprite`                               | `{ id, sprite?, layers?, transition?, duration? }`           |
+| `@playBgm` / `@playSe` / `@playVoice` / `@playAmbient` | `audio:play`                                     | `{ id, type, loop?, loopCount?, fadeIn?, volume? }`          |
+| `@stopBgm` / `@stopAmbient`                            | `audio:stop`                                     | `{ type, fadeOut? }`                                         |
+| `@shake` / `@flash` / `@snow` / `@rain`                | `effect:play`                                    | `{ type, duration?, intensity?, color?, density? }`          |
+| `@stopEffect`                                          | `effect:stop`                                    | 无                                                           |
+| `@choice`                                              | `script:choice`，选中后 `script:choice:selected` | 见上表                                                       |
 
 `@pause` / `@click` 不直接发事件，而是等待 `input:click`。`@wait` 自身也不发对外事件，只在计时结束时发内部的 `script:wait:done`。
+
+分层角色的 `character:show` / `character:sprite` 携带完整的 `layers`（每个组一项，`null` 表示不显示），普通角色没有这个字段。`CharacterState.spriteId` 对分层角色可省略；存档里的 `GameStateSnapshot.layeredScripts?` 记录提供声明的脚本 id，读档时只重新注册这些脚本的声明，不执行它们。
 
 ## 9. 文档与测试
 

@@ -19,6 +19,7 @@ const fakeScript: Script = {
   commands: [],
   labels: new Map(),
   metadata: {},
+  layeredImages: new Map(),
 };
 
 class FakeAudioContext {
@@ -193,6 +194,122 @@ describe('ResourceManager', () => {
       await expect(rm.loadScript('missing')).rejects.toThrow(
         'Script with id "missing" not found in manifest.',
       );
+    });
+
+    it('preloads every layered asset and deduplicates ids', async () => {
+      const manifest = makeManifest();
+      manifest.images = {
+        body: 'assets/layer/body.png',
+        eyes_open: 'assets/layer/eyes_open.png',
+        eyes_closed: 'assets/layer/eyes_closed.png',
+      };
+      rm.loadManifest(manifest);
+      assetsMock.load.mockResolvedValue(fakeTexture);
+      fetchMock.mockResolvedValue({
+        text: vi.fn().mockResolvedValue(
+          `@layeredImage layered
+  always body
+  group eyes default=open
+    open eyes_open
+    closed eyes_closed
+@endlayeredImage
+`,
+        ),
+      });
+
+      const script = await rm.loadScript('ch1');
+
+      expect(script.layeredImages.has('layered')).toBe(true);
+      expect(assetsMock.load).toHaveBeenCalledTimes(3);
+      expect(assetsMock.load).toHaveBeenCalledWith('assets/layer/body.png');
+      expect(assetsMock.load).toHaveBeenCalledWith(
+        'assets/layer/eyes_open.png',
+      );
+      expect(assetsMock.load).toHaveBeenCalledWith(
+        'assets/layer/eyes_closed.png',
+      );
+      expect(rm.cache.script.has('ch1')).toBe(true);
+    });
+
+    it('does not re-preload when the script is cached', async () => {
+      const manifest = makeManifest();
+      manifest.images = { body: 'assets/layer/body.png' };
+      rm.loadManifest(manifest);
+      assetsMock.load.mockResolvedValue(fakeTexture);
+      fetchMock.mockResolvedValue({
+        text: vi
+          .fn()
+          .mockResolvedValue(
+            '@layeredImage layered\n  always body\n@endlayeredImage\n',
+          ),
+      });
+
+      await rm.loadScript('ch1');
+      assetsMock.load.mockClear();
+      await rm.loadScript('ch1');
+
+      expect(assetsMock.load).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unknown layered asset with the declaration line', async () => {
+      fetchMock.mockResolvedValue({
+        text: vi
+          .fn()
+          .mockResolvedValue(
+            '@layeredImage layered\n  always missing\n@endlayeredImage\n',
+          ),
+      });
+
+      await expect(rm.loadScript('ch1')).rejects.toThrow(
+        '@layeredImage "layered" at line 1 references unknown image asset "missing".',
+      );
+      expect(rm.cache.script.has('ch1')).toBe(false);
+    });
+
+    it('rejects a layered id that collides with a manifest resource', async () => {
+      const manifest = makeManifest();
+      manifest.images = { layered: 'assets/layer/layered.png' };
+      rm.loadManifest(manifest);
+      fetchMock.mockResolvedValue({
+        text: vi
+          .fn()
+          .mockResolvedValue(
+            '@layeredImage layered\n  always layered\n@endlayeredImage\n',
+          ),
+      });
+
+      await expect(rm.loadScript('ch1')).rejects.toThrow(
+        'conflicts with an existing character resource id',
+      );
+    });
+
+    it('warns when layered assets have different canvas sizes', async () => {
+      const manifest = makeManifest();
+      manifest.images = {
+        body: 'assets/body.png',
+        variant: 'assets/variant.png',
+      };
+      rm.loadManifest(manifest);
+      assetsMock.load.mockImplementation(async (url: string) =>
+        url === 'assets/body.png'
+          ? ({ width: 100, height: 200 } as Texture)
+          : ({ width: 90, height: 200 } as Texture),
+      );
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      fetchMock.mockResolvedValue({
+        text: vi
+          .fn()
+          .mockResolvedValue(
+            '@layeredImage layered\n  always body\n  group g\n    a variant\n@endlayeredImage\n',
+          ),
+      });
+
+      await rm.loadScript('ch1');
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('expected 100x200'),
+      );
+      warn.mockRestore();
     });
   });
 

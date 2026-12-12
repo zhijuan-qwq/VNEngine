@@ -30,6 +30,8 @@ export type EngineEvents = {
     id: string;
     position: Position;
     sprite?: string;
+    /** 分层角色的完整图层状态；普通角色不发送 */
+    layers?: Record<string, string | null>;
     transition?: string;
     duration?: number;
   };
@@ -42,7 +44,9 @@ export type EngineEvents = {
   };
   'character:sprite': {
     id: string;
-    sprite: string;
+    sprite?: string;
+    /** 分层角色的完整图层状态；普通角色不发送 */
+    layers?: Record<string, string | null>;
     transition?: string;
     duration?: number;
   };

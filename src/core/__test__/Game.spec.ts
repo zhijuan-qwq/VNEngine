@@ -11,6 +11,7 @@ import type {
   Plugin,
 } from '@/types/engine';
 import type { Script } from '@/types/script';
+import type { RendererOptions } from '@/renderer/Renderer';
 import type { ISaveManager } from '@/types/save';
 import type { UIManager } from '@/ui/UIManager';
 import * as UIManagerModule from '@/ui/UIManager';
@@ -20,7 +21,13 @@ import Game, { type GameFactories } from '../Game';
 import type { TickerLike } from '../Updater';
 
 function makeScript(name = 'chapter1'): Script {
-  return { name, commands: [], labels: new Map(), metadata: {} };
+  return {
+    name,
+    commands: [],
+    labels: new Map(),
+    metadata: {},
+    layeredImages: new Map(),
+  };
 }
 
 function makeTicker() {
@@ -52,6 +59,7 @@ function makeRenderer(uiLayer: Container = new Container()): IRenderer {
     update: vi.fn(),
     getState: vi.fn(),
     setState: vi.fn(),
+    getCharacterState: vi.fn(() => null),
     resize: vi.fn(),
     getUILayer: vi.fn(() => uiLayer),
     getSceneRoot: vi.fn(() => new Container()),
@@ -118,6 +126,7 @@ interface Harness {
   audio: IAudioManager;
   emitSpy: ReturnType<typeof vi.spyOn>;
   config: GameConfig;
+  rendererOptions(): RendererOptions | undefined;
 }
 
 function makeHarness(options: {
@@ -140,9 +149,13 @@ function makeHarness(options: {
   };
   const renderer = makeRenderer(options.uiLayer ?? new Container());
   const audio = makeAudio();
+  let rendererOptions: RendererOptions | undefined;
   const factories: Partial<GameFactories> = {
     createApplication: async () => app as unknown as Application,
-    createRenderer: () => renderer,
+    createRenderer: (opts) => {
+      rendererOptions = opts;
+      return renderer;
+    },
     createAudio: () => audio,
     createInput: () => options.input ?? null,
     createUI: () => options.ui ?? null,
@@ -170,6 +183,7 @@ function makeHarness(options: {
     audio,
     emitSpy,
     config,
+    rendererOptions: () => rendererOptions,
   };
 }
 
@@ -185,6 +199,15 @@ describe('Game', () => {
 
       expect(h.game.status).toBe('ready');
       expect(h.emitSpy).toHaveBeenCalledWith('game:init', {});
+    });
+
+    it('should share one layered image registry with renderer and script', async () => {
+      const h = makeHarness({});
+      await h.game.init(h.config);
+
+      expect(h.game.layeredImages).toBeDefined();
+      expect(h.rendererOptions()?.layeredImages).toBe(h.game.layeredImages);
+      expect(h.game.script.getLayeredImageScripts()).toEqual([]);
     });
 
     it('should throw when init is called twice', async () => {

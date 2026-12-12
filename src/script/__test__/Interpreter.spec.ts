@@ -28,7 +28,7 @@ function makeScript(
       labels.set(cmd.args.name, i);
     }
   });
-  return { name, commands, labels, metadata: {} };
+  return { name, commands, labels, metadata: {}, layeredImages: new Map() };
 }
 
 function makeEngine(bus: EventBus): VNEngine {

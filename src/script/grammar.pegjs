@@ -7,7 +7,8 @@
 // 空选项块、同一参数写两次）。重复标签由 Parser.ts 检查，不在这里处理。
 // 各指令的参数声明也不在这里校验。
 // - 名字（标识符）可以包含汉字。
-// - 有专用语法的指令（@if @elseif @say @label @choice @endchoice 和变量指令）
+// - 有专用语法的指令（@if @elseif @say @label @choice @endchoice
+//   @layeredImage @endlayeredImage 和变量指令）
 //   写错时直接报语法错误，不再退回成通用指令。
 // - 富文本标签里的值（颜色、字号、速度、停顿）不在这里校验，由引擎负责。
 
@@ -53,6 +54,7 @@ Script
 
 Line
   = ChoiceBlock
+  / LayeredImageBlock
   / IfLine
   / SayLine
   / LabelDeclaration
@@ -389,6 +391,172 @@ ChoiceOptionLine "choice option"
   }
 
 // ============================================================
+// 图层声明块 — @layeredImage … @endlayeredImage
+// 声明一个分层角色；使用时和普通角色一样用 @show / @sprite / @hide。
+// 块内只有 always、group（带变体行）、preset 四种行，外加空行和整行注释。
+// 缩进没有语法含义。变体行只能跟在 group 后面，写在别处是语法错误。
+// 块内的结构错误在解析阶段就报：空块、重名、default 或 preset 引用不存在等，
+// 报错带行号。跨块的校验（声明 id 重复等）由 Parser.ts / 注册表负责。
+// 本段里块规则不带显示名：带显示名的规则失败时，错误位置会落到规则开头，
+// 看不出是块里的哪一行写错。只给单行规则命名。
+// ============================================================
+
+LayeredImageBlock
+  = _ "@layeredImage" !IdentifierChar __ id:Identifier EndOfLine
+    items:LayeredImageItem*
+    _ "@endlayeredImage" EndOfLine
+  {
+    const line = location().start.line;
+    const reservedParams = ['sprite', 'transition', 'duration'];
+    const fail = (message, at) => {
+      const err = new Error(`${message} (line ${at})`);
+      err.line = at;
+      throw err;
+    };
+
+    const stack = [];
+    const groups = new Map();
+    const presetNames = new Set();
+    const presetItems = [];
+
+    for (const item of items) {
+      if (item === null) continue;
+
+      if (item.kind === 'always') {
+        stack.push({ type: 'always', asset: item.asset, line: item.line });
+      } else if (item.kind === 'group') {
+        if (reservedParams.includes(item.name)) {
+          fail(`Group name "${item.name}" is reserved`, item.line);
+        }
+        if (groups.has(item.name)) {
+          fail(`Duplicate group "${item.name}"`, item.line);
+        }
+        if (item.variants.length === 0) {
+          fail(`Group "${item.name}" has no variants`, item.line);
+        }
+        const names = new Set();
+        for (const v of item.variants) {
+          if (names.has(v.name)) {
+            fail(`Duplicate variant "${v.name}" in group "${item.name}"`, v.line);
+          }
+          names.add(v.name);
+        }
+        if (item.default !== null && !names.has(item.default)) {
+          fail(
+            `Default "${item.default}" is not a variant of group "${item.name}"`,
+            item.line
+          );
+        }
+        const group = {
+          type: 'group',
+          name: item.name,
+          default: item.default,
+          variants: item.variants.map((v) => ({
+            name: v.name,
+            asset: v.asset,
+            line: v.line,
+          })),
+          line: item.line,
+        };
+        groups.set(item.name, group);
+        stack.push(group);
+      } else {
+        if (presetNames.has(item.name)) {
+          fail(`Duplicate preset "${item.name}"`, item.line);
+        }
+        presetNames.add(item.name);
+        presetItems.push(item);
+      }
+    }
+
+    if (stack.length === 0) {
+      fail('@layeredImage block must contain at least one layer', line);
+    }
+
+    // 预设可以写在组之前，所以等所有组读完再检查引用
+    const presets = presetItems.map((p) => {
+      const layers = {};
+      for (const { key, value } of p.pairs) {
+        if (Object.prototype.hasOwnProperty.call(layers, key)) {
+          fail(`Duplicate group "${key}" in preset "${p.name}"`, p.line);
+        }
+        const group = groups.get(key);
+        if (!group) {
+          fail(`Preset "${p.name}" refers to unknown group "${key}"`, p.line);
+        }
+        if (value !== 'none' && !group.variants.some((v) => v.name === value)) {
+          fail(
+            `Preset "${p.name}": "${value}" is not a variant of group "${key}"`,
+            p.line
+          );
+        }
+        layers[key] = value;
+      }
+      return { name: p.name, layers, line: p.line };
+    });
+
+    return {
+      type: 'command',
+      command: {
+        type: 'layeredImage',
+        args: { id, stack, presets },
+        line,
+      },
+    };
+  }
+
+LayeredImageItem
+  = AlwaysLine
+  / PresetLine
+  / GroupBlock
+  / (CommentLine / BlankLine) { return null; }
+
+AlwaysLine "always line"
+  = _ "always" !IdentifierChar __ asset:Identifier EndOfLine
+  { return { kind: 'always', asset, line: location().start.line }; }
+
+PresetLine "preset line"
+  = _ "preset" !IdentifierChar __ name:Identifier
+    pairs:(__ @PresetPair)+ EndOfLine
+  { return { kind: 'preset', name, pairs, line: location().start.line }; }
+
+PresetPair "preset entry"
+  = key:Identifier "=" value:Identifier
+  { return { key, value }; }
+
+// 组 = 一行表头 + 紧跟着的变体行。变体行只在这里能匹配，
+// 所以写在 group 之前或 preset 之后的变体行会成为语法错误。
+GroupBlock
+  = head:GroupHeader body:GroupBodyItem*
+  {
+    return {
+      kind: 'group',
+      name: head.name,
+      default: head.default,
+      variants: body.filter((v) => v !== null),
+      line: head.line,
+    };
+  }
+
+GroupHeader "group header"
+  = _ "group" !IdentifierChar __ name:Identifier
+    def:(__ "default=" @Identifier)? EndOfLine
+  { return { name, default: def, line: location().start.line }; }
+
+GroupBodyItem
+  = VariantLine
+  / (CommentLine / BlankLine) { return null; }
+
+VariantLine "variant line"
+  = _ !LayeredKeyword name:Identifier __ asset:Identifier EndOfLine
+  { return { name, asset, line: location().start.line }; }
+
+// 整词匹配：group_a、none2 是合法的变体名
+LayeredKeyword
+  = ( "always" / "group" / "preset" / "default" / "none"
+    / "true" / "false" ) !IdentifierChar
+
+// ============================================================
 // 变量指令 — 右值允许完整表达式
 // 这些命令的 handler 会对 args['1']…（以及 @random 的 args['2']）求值，
 // 因此语法层必须放行表达式，而不是只接受单个字面量。
@@ -432,7 +600,8 @@ VariableCommandLine "variable command"
 // 整词匹配：@setx、@ifx 不是保留名，仍按未知指令处理（加载时报错）。
 ReservedCommandName "reserved command name"
   = ( "elseif" / "endchoice" / "choice" / "random" / "label" / "say"
-    / "if" / "set" / "add" / "sub" / "mul" / "div" / "mod" )
+    / "if" / "set" / "add" / "sub" / "mul" / "div" / "mod"
+    / "endlayeredImage" / "layeredImage" )
     !IdentifierChar
 
 GenericCommandLine "generic @command"

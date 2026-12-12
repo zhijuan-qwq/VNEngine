@@ -16,6 +16,7 @@ import { VNScriptError } from './errors';
 // 由 handleFlowCommand 直接处理的流程指令及其允许的参数键，不经过 CommandRegistry。
 const FLOW_ARG_KEYS: Record<string, readonly string[]> = {
   label: ['name'],
+  layeredImage: ['id', 'stack', 'presets'],
   jump: ['0'],
   call: ['0'],
   return: [],
@@ -155,7 +156,13 @@ class Interpreter {
     registry: CommandRegistry,
     engine: VNEngine,
   ) {
-    this.script = { name: '', commands: [], labels: new Map(), metadata: {} };
+    this.script = {
+      name: '',
+      commands: [],
+      labels: new Map(),
+      metadata: {},
+      layeredImages: new Map(),
+    };
     this.store = store;
     this.registry = registry;
     this.engine = engine;
@@ -286,6 +293,7 @@ class Interpreter {
 
     switch (command.type) {
       case 'label':
+      case 'layeredImage':
         this.pc++;
         return true;
       case 'jump': {
