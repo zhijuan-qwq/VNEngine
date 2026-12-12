@@ -2,6 +2,7 @@ import ScriptEngine from '../ScriptEngine';
 import EventBus from '../../core/EventBus';
 import VariableStore from '../VariableStore';
 import Parser from '../Parser';
+import { VNScriptError } from '../errors';
 import type { EngineEvents } from '@/types/events';
 import type { VNEngine } from '@/types/engine';
 import type { Script } from '@/types/script';
@@ -44,7 +45,11 @@ describe('ScriptEngine', () => {
     });
 
     it('should initialize getState with empty script name and pc 0', () => {
-      expect(engine.getState()).toEqual({ currentScript: '', pc: 0 });
+      expect(engine.getState()).toEqual({
+        currentScript: '',
+        pc: 0,
+        control: { callStack: [], ifStack: [] },
+      });
     });
   });
 
@@ -501,13 +506,115 @@ describe('ScriptEngine', () => {
       engine.update(); // b = 2
 
       const state = engine.getState();
-      expect(state).toEqual({ currentScript: 'saveTest', pc: 2 });
+      expect(state).toEqual({
+        currentScript: 'saveTest',
+        pc: 2,
+        control: { callStack: [], ifStack: [] },
+      });
 
       // Simulate restore: reload the same (resource-managed) script at saved pc
       engine.load(state.currentScript, script, state.pc);
 
       engine.update(); // c = 3
       expect(store.get('c')).toBe(3);
+    });
+
+    it('should expose the open if frame in getState', () => {
+      store.set('x', 1);
+      const script = makeScript(
+        '@if $x > 0\nHero "inside"\n@endif\nHero "after"\n',
+      );
+      engine.load('ctrl', script);
+      engine.update(); // executes @if, enters the block
+
+      expect(engine.getState().control).toEqual({
+        callStack: [],
+        ifStack: [{ hasMatched: true, ifPc: 0, endifPc: 2 }],
+      });
+    });
+
+    it('should resume from a restored control state', () => {
+      store.set('x', 1);
+      const script = makeScript(
+        '@if $x > 0\nHero "inside"\n@endif\nHero "after"\n',
+      );
+      const errors = vi.fn();
+      const sayTexts: string[] = [];
+      bus.on('script:error', errors);
+      bus.on('script:say', (payload) => sayTexts.push(payload.text));
+
+      engine.load('ctrl', script, 1, {
+        callStack: [],
+        ifStack: [{ hasMatched: true, ifPc: 0, endifPc: 2 }],
+      });
+      engine.update(); // replays "inside" and blocks
+      bus.emit('input:click', { x: 0, y: 0 });
+      engine.update(); // @endif
+      engine.update(); // "after"
+
+      expect(errors).not.toHaveBeenCalled();
+      expect(sayTexts).toEqual(['inside', 'after']);
+    });
+
+    it('should keep currentScript when the control state is invalid', () => {
+      store.set('x', 1);
+      const script = makeScript('@if $x > 0\nHero "inside"\n@endif\n');
+      engine.load('good', script);
+      const before = engine.getState();
+
+      expect(() =>
+        engine.load('bad', script, 0, {
+          callStack: [],
+          ifStack: [{ hasMatched: true, ifPc: 0, endifPc: 99 }],
+        }),
+      ).toThrow(VNScriptError);
+
+      expect(engine.getState()).toEqual(before);
+    });
+
+    it('should keep flow state when saving inside a choice branch', () => {
+      store.set('x', 1);
+      const script = makeScript(
+        '@choice\n  -> "进入": branch\n@endchoice\n' +
+          'Hero "not reached"\n@label branch\n@if $x > 0\n' +
+          'Hero "branch line"\n@endif\nHero "end"\n',
+      );
+      engine.load('choice', script);
+      engine.update(); // blocks on @choice
+      bus.emit('script:choice:selected', { label: 'branch' });
+      engine.update(); // @label
+      engine.update(); // @if
+      engine.update(); // blocks at "branch line"
+
+      const state = engine.getState();
+      expect(state.pc).toBe(4);
+      expect(state.control.ifStack).toEqual([
+        { hasMatched: true, ifPc: 3, endifPc: 5 },
+      ]);
+
+      const freshBus = makeBus();
+      const fresh = new ScriptEngine(
+        { eventBus: freshBus } as unknown as VNEngine,
+        new VariableStore(),
+      );
+      const freshErrors = vi.fn();
+      const freshSayTexts: string[] = [];
+      freshBus.on('script:error', freshErrors);
+      freshBus.on('script:say', (payload) => freshSayTexts.push(payload.text));
+
+      fresh.load(
+        'choice',
+        script,
+        state.pc,
+        JSON.parse(JSON.stringify(state.control)),
+      );
+      fresh.update(); // replays "branch line"
+      freshBus.emit('input:click', { x: 0, y: 0 });
+      fresh.update(); // @endif
+      fresh.update(); // "end"
+
+      expect(freshErrors).not.toHaveBeenCalled();
+      expect(freshSayTexts).toEqual(['branch line', 'end']);
     });
   });
 });

@@ -107,6 +107,8 @@ Unknown command "@swtich" in script "demo" at line 12.
 
 请求等待时，`pc` 停在阻塞指令上，`getPc()` 也返回这条指令，便于存档后重新执行；处理器抛出的异常不会逃到帧循环里，解释器会发 `script:error`，然后结束当前脚本，`script:end` 照常收尾。
 
+存档会连同调用栈和条件分支栈一起保存，读档时可继续在 `@if` 块内、`@call` 子流程内执行。没有栈信息的旧存档会按 pc 重建未闭合的 `@if`；落在活动 `@call` 内的旧存档无法恢复返回地址。
+
 ### 表达式求值
 
 `ExpressionEvaluator` 用普通递归求值：

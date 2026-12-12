@@ -2,6 +2,13 @@ import type { DialogueEntry, VNEngine } from '@/types/engine';
 import type { StorageProvider } from '../SaveStorage';
 import { SAVE_VERSION, SaveManager, migrate } from '../SaveManager';
 
+function makeControl() {
+  return {
+    callStack: [{ returnPc: 9, ifDepth: 1 }],
+    ifStack: [{ hasMatched: true, ifPc: 3, endifPc: 8 }],
+  };
+}
+
 function makeStorage(): StorageProvider {
   const map = new Map<string, string>();
   return {
@@ -46,7 +53,11 @@ function makeHarness(
 
   const parts: Parts = {
     eventBusEmit: vi.fn(),
-    scriptGetState: vi.fn(() => ({ currentScript: 'chapter1', pc: 7 })),
+    scriptGetState: vi.fn(() => ({
+      currentScript: 'chapter1',
+      pc: 7,
+      control: makeControl(),
+    })),
     scriptLoad: vi.fn(),
     scriptGetBlockedCommandType: vi.fn(() => null),
     rendererSetState: vi.fn(),
@@ -110,6 +121,7 @@ describe('SaveManager', () => {
       expect(data.gameState).toEqual({
         currentScript: 'chapter1',
         scriptPC: 7,
+        control: makeControl(),
         variables: { hp: 10 },
         flags: ['met_hero'],
         bgImage: 'bg_room',
@@ -181,6 +193,15 @@ describe('SaveManager', () => {
       expect(JSON.parse(raw as string).version).toBe(SAVE_VERSION);
     });
 
+    it('should persist the control state with the save', async () => {
+      const h = makeHarness();
+
+      await h.manager.capture(h.engine, 0);
+
+      const raw = JSON.parse(h.storage.getItem('save_0') as string);
+      expect(raw.gameState.control).toEqual(makeControl());
+    });
+
     it.each([-1, 1.5, Number.NaN])(
       'should reject an invalid slot %s',
       async (slot) => {
@@ -225,6 +246,7 @@ describe('SaveManager', () => {
         'chapter1',
         { name: 'chapter1' },
         7,
+        makeControl(),
       );
     });
 
@@ -233,7 +255,11 @@ describe('SaveManager', () => {
       const data = await h.manager.capture(h.engine, 0);
 
       // The engine has since moved on; restore must use the saved id.
-      h.parts.scriptGetState.mockReturnValue({ currentScript: 'other', pc: 0 });
+      h.parts.scriptGetState.mockReturnValue({
+        currentScript: 'other',
+        pc: 0,
+        control: makeControl(),
+      });
 
       await h.manager.restore(h.engine, 0);
 
@@ -244,6 +270,7 @@ describe('SaveManager', () => {
         savedId,
         { name: 'chapter1' },
         7,
+        makeControl(),
       );
     });
 
@@ -284,6 +311,24 @@ describe('SaveManager', () => {
       await h.manager.restore(h.engine, 0);
 
       expect(h.parts.historyRestore).toHaveBeenCalledWith(entries);
+    });
+
+    it('should pass no control state for a legacy save', async () => {
+      const h = makeHarness();
+      await h.manager.capture(h.engine, 0);
+      const raw = JSON.parse(h.storage.getItem('save_0') as string);
+      delete raw.gameState.control;
+      raw.version = 1;
+      h.storage.setItem('save_0', JSON.stringify(raw));
+
+      await h.manager.restore(h.engine, 0);
+
+      expect(h.parts.scriptLoad).toHaveBeenCalledWith(
+        'chapter1',
+        { name: 'chapter1' },
+        7,
+        undefined,
+      );
     });
 
     it('should reject an empty slot', async () => {
@@ -384,6 +429,12 @@ describe('SaveManager', () => {
 describe('migrate', () => {
   it('should accept a current-version payload unchanged', () => {
     const raw = { version: SAVE_VERSION, gameState: {} };
+
+    expect(migrate(raw)).toBe(raw);
+  });
+
+  it('should accept a legacy v1 payload unchanged', () => {
+    const raw = { version: 1, gameState: {} };
 
     expect(migrate(raw)).toBe(raw);
   });

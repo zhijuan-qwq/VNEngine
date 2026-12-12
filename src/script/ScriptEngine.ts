@@ -1,5 +1,5 @@
 import type { VNEngine } from '@/types/engine';
-import type { Script } from '@/types/script';
+import type { ControlState, Script } from '@/types/script';
 import VariableStore from './VariableStore';
 import Interpreter, { FLOW_COMMANDS, assertValidStartPc } from './Interpreter';
 import CommandRegistry from './CommandRegistry';
@@ -26,7 +26,12 @@ class ScriptEngine {
     this.interpreter.step();
   }
 
-  public load(id: string, script: Script, startPc: number = 0): void {
+  public load(
+    id: string,
+    script: Script,
+    startPc: number = 0,
+    control?: ControlState,
+  ): void {
     assertValidStartPc(startPc, script.commands.length, id);
     for (const command of script.commands) {
       if (
@@ -45,14 +50,21 @@ class ScriptEngine {
         );
       }
     }
+    // Assign after interpreter.load so an invalid control state does not leave
+    // currentScript pointing at a script that was never loaded.
+    this.interpreter.load(script, startPc, id, control);
     this.currentScript = id;
-    this.interpreter.load(script, startPc, id);
   }
 
-  public getState(): { currentScript: string; pc: number } {
+  public getState(): {
+    currentScript: string;
+    pc: number;
+    control: ControlState;
+  } {
     return {
       currentScript: this.currentScript,
       pc: this.interpreter.getPc(),
+      control: this.interpreter.getControlState(),
     };
   }
 

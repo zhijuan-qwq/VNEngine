@@ -1,8 +1,9 @@
 import Interpreter from '../Interpreter';
+import { VNScriptError } from '../errors';
 import CommandRegistry from '../CommandRegistry';
 import VariableStore from '../VariableStore';
 import EventBus from '../../core/EventBus';
-import type { Script, CommandHandler } from '@/types/script';
+import type { CommandHandler, ControlState, Script } from '@/types/script';
 import type { VNEngine } from '@/types/engine';
 
 function makeCmd(
@@ -32,6 +33,36 @@ function makeScript(
 
 function makeEngine(bus: EventBus): VNEngine {
   return { eventBus: bus } as unknown as VNEngine;
+}
+
+function makeBlockingSay(): CommandHandler {
+  return {
+    type: 'say',
+    execute: (ctx) => {
+      ctx.interpreter.wait('input:click', () => {});
+    },
+  };
+}
+
+function roundTrip(control: ControlState): ControlState {
+  return JSON.parse(JSON.stringify(control)) as ControlState;
+}
+
+function makeSayRecorder(bus: EventBus): {
+  errors: ReturnType<typeof vi.fn>;
+  sayTexts: string[];
+} {
+  const errors = vi.fn();
+  const sayTexts: string[] = [];
+  bus.on('script:error', errors);
+  bus.on('script:command', (payload) => {
+    const { cmd, args } = payload as {
+      cmd: string;
+      args: Record<string, unknown>;
+    };
+    if (cmd === 'say') sayTexts.push(args.text as string);
+  });
+  return { errors, sayTexts };
 }
 
 describe('Interpreter', () => {
@@ -1095,6 +1126,361 @@ describe('Interpreter', () => {
           }),
         );
       });
+    });
+  });
+
+  describe('control state', () => {
+    it('should return an isolated copy of the stacks', () => {
+      const script = makeScript([
+        makeCmd('if', { expression: true }, 1),
+        makeCmd('say', {}, 2),
+        makeCmd('endif', {}, 3),
+      ]);
+      interpreter.load(script);
+      interpreter.step();
+
+      const control = interpreter.getControlState();
+      expect(control).toEqual({
+        callStack: [],
+        ifStack: [{ hasMatched: true, ifPc: 0, endifPc: 2 }],
+      });
+
+      control.ifStack[0].hasMatched = false;
+      control.callStack.push({ returnPc: 0, ifDepth: 0 });
+      expect(interpreter.getControlState()).toEqual({
+        callStack: [],
+        ifStack: [{ hasMatched: true, ifPc: 0, endifPc: 2 }],
+      });
+    });
+
+    it('should resume inside an @if block after restore', () => {
+      registry.register(makeBlockingSay());
+      const { errors, sayTexts } = makeSayRecorder(bus);
+      const script = makeScript([
+        makeCmd('if', { expression: true }, 1),
+        makeCmd('say', { text: 'inside' }, 2),
+        makeCmd('endif', {}, 3),
+        makeCmd('say', { text: 'after' }, 4),
+      ]);
+
+      interpreter.load(script);
+      interpreter.step(); // @if
+      interpreter.step(); // blocks at "inside"
+
+      const pc = interpreter.getPc();
+      const control = roundTrip(interpreter.getControlState());
+      expect(pc).toBe(1);
+      expect(control.ifStack).toHaveLength(1);
+
+      interpreter.load(script, pc, 'test', control);
+      interpreter.step(); // replays "inside"
+      bus.emit('input:click', { x: 0, y: 0 });
+      interpreter.step(); // @endif
+      interpreter.step(); // "after"
+
+      expect(errors).not.toHaveBeenCalled();
+      expect(sayTexts).toEqual(['inside', 'inside', 'after']);
+    });
+
+    it('should resume inside nested @if blocks', () => {
+      registry.register(makeBlockingSay());
+      const { errors } = makeSayRecorder(bus);
+      const script = makeScript([
+        makeCmd('if', { expression: true }, 1),
+        makeCmd('if', { expression: true }, 2),
+        makeCmd('say', { text: 'inner' }, 3),
+        makeCmd('endif', {}, 4),
+        makeCmd('say', { text: 'outer' }, 5),
+        makeCmd('endif', {}, 6),
+      ]);
+
+      interpreter.load(script);
+      interpreter.step(); // outer @if
+      interpreter.step(); // inner @if
+      interpreter.step(); // blocks at "inner"
+
+      const control = roundTrip(interpreter.getControlState());
+      expect(control.ifStack).toEqual([
+        { hasMatched: true, ifPc: 0, endifPc: 5 },
+        { hasMatched: true, ifPc: 1, endifPc: 3 },
+      ]);
+
+      interpreter.load(script, 2, 'test', control);
+      interpreter.step(); // replays "inner"
+      bus.emit('input:click', { x: 0, y: 0 });
+      interpreter.step(); // inner @endif
+      interpreter.step(); // blocks at "outer"
+      bus.emit('input:click', { x: 0, y: 0 });
+      interpreter.step(); // outer @endif
+
+      expect(errors).not.toHaveBeenCalled();
+    });
+
+    it('should resume inside an @elseif branch', () => {
+      registry.register(makeBlockingSay());
+      const { errors, sayTexts } = makeSayRecorder(bus);
+      const script = makeScript([
+        makeCmd('if', { expression: false }, 1),
+        makeCmd('say', { text: 'skip' }, 2),
+        makeCmd('elseif', { expression: true }, 3),
+        makeCmd('say', { text: 'branch' }, 4),
+        makeCmd('endif', {}, 5),
+        makeCmd('say', { text: 'after' }, 6),
+      ]);
+
+      interpreter.load(script);
+      interpreter.step(); // @if false -> @elseif
+      interpreter.step(); // @elseif true
+      interpreter.step(); // blocks at "branch"
+
+      const control = roundTrip(interpreter.getControlState());
+      expect(control.ifStack).toEqual([
+        { hasMatched: true, ifPc: 0, endifPc: 4 },
+      ]);
+
+      interpreter.load(script, 3, 'test', control);
+      interpreter.step(); // replays "branch"
+      bus.emit('input:click', { x: 0, y: 0 });
+      interpreter.step(); // @endif
+      interpreter.step(); // "after"
+
+      expect(errors).not.toHaveBeenCalled();
+      expect(sayTexts).toEqual(['branch', 'branch', 'after']);
+    });
+
+    it('should resume inside an @else branch', () => {
+      registry.register(makeBlockingSay());
+      const { errors, sayTexts } = makeSayRecorder(bus);
+      const script = makeScript([
+        makeCmd('if', { expression: false }, 1),
+        makeCmd('elseif', { expression: false }, 2),
+        makeCmd('say', { text: 'skip' }, 3),
+        makeCmd('else', {}, 4),
+        makeCmd('say', { text: 'fallback' }, 5),
+        makeCmd('endif', {}, 6),
+        makeCmd('say', { text: 'after' }, 7),
+      ]);
+
+      interpreter.load(script);
+      interpreter.step(); // @if false
+      interpreter.step(); // @elseif false -> @else
+      interpreter.step(); // @else
+      interpreter.step(); // blocks at "fallback"
+
+      const control = roundTrip(interpreter.getControlState());
+      expect(control.ifStack).toEqual([
+        { hasMatched: true, ifPc: 0, endifPc: 5 },
+      ]);
+
+      interpreter.load(script, 4, 'test', control);
+      interpreter.step(); // replays "fallback"
+      bus.emit('input:click', { x: 0, y: 0 });
+      interpreter.step(); // @endif
+      interpreter.step(); // "after"
+
+      expect(errors).not.toHaveBeenCalled();
+      expect(sayTexts).toEqual(['fallback', 'fallback', 'after']);
+    });
+
+    it('should resume inside an @call sub-flow', () => {
+      registry.register(makeBlockingSay());
+      const { errors, sayTexts } = makeSayRecorder(bus);
+      const script = makeScript([
+        makeCmd('label', { name: 'main' }, 1),
+        makeCmd('call', { '0': 'sub' }, 2),
+        makeCmd('say', { text: 'after' }, 3),
+        makeCmd('end', {}, 4),
+        makeCmd('label', { name: 'sub' }, 5),
+        makeCmd('say', { text: 'inside' }, 6),
+        makeCmd('return', {}, 7),
+      ]);
+
+      interpreter.load(script);
+      interpreter.step(); // @label main
+      interpreter.step(); // @call sub
+      interpreter.step(); // @label sub
+      interpreter.step(); // blocks at "inside"
+
+      const pc = interpreter.getPc();
+      const control = roundTrip(interpreter.getControlState());
+      expect(control.callStack).toEqual([{ returnPc: 2, ifDepth: 0 }]);
+
+      interpreter.load(script, pc, 'test', control);
+      interpreter.step(); // replays "inside"
+      bus.emit('input:click', { x: 0, y: 0 });
+      interpreter.step(); // @return
+      interpreter.step(); // "after"
+
+      expect(errors).not.toHaveBeenCalled();
+      expect(sayTexts).toEqual(['inside', 'inside', 'after']);
+    });
+
+    it('should resume an @if block opened inside an @call', () => {
+      registry.register(makeBlockingSay());
+      const { errors } = makeSayRecorder(bus);
+      const script = makeScript([
+        makeCmd('if', { expression: true }, 1),
+        makeCmd('call', { '0': 'sub' }, 2),
+        makeCmd('say', { text: 'after call' }, 3),
+        makeCmd('endif', {}, 4),
+        makeCmd('end', {}, 5),
+        makeCmd('label', { name: 'sub' }, 6),
+        makeCmd('if', { expression: true }, 7),
+        makeCmd('say', { text: 'inside' }, 8),
+        makeCmd('endif', {}, 9),
+        makeCmd('return', {}, 10),
+      ]);
+
+      interpreter.load(script);
+      interpreter.step(); // outer @if
+      interpreter.step(); // @call sub
+      interpreter.step(); // @label sub
+      interpreter.step(); // inner @if
+      interpreter.step(); // blocks at "inside"
+
+      const pc = interpreter.getPc();
+      const control = roundTrip(interpreter.getControlState());
+      expect(control.callStack).toEqual([{ returnPc: 2, ifDepth: 1 }]);
+      expect(control.ifStack).toEqual([
+        { hasMatched: true, ifPc: 0, endifPc: 3 },
+        { hasMatched: true, ifPc: 6, endifPc: 8 },
+      ]);
+
+      interpreter.load(script, pc, 'test', control);
+      interpreter.step(); // replays "inside"
+      bus.emit('input:click', { x: 0, y: 0 });
+      interpreter.step(); // inner @endif
+      interpreter.step(); // @return
+      interpreter.step(); // blocks at "after call"
+      bus.emit('input:click', { x: 0, y: 0 });
+      interpreter.step(); // outer @endif
+      interpreter.step(); // @end
+
+      expect(errors).not.toHaveBeenCalled();
+    });
+
+    it('should rebuild the if stack for a legacy save without control', () => {
+      registry.register(makeBlockingSay());
+      const { errors } = makeSayRecorder(bus);
+      const script = makeScript([
+        makeCmd('if', { expression: true }, 1),
+        makeCmd('say', { text: 'inside' }, 2),
+        makeCmd('endif', {}, 3),
+        makeCmd('say', { text: 'after' }, 4),
+      ]);
+
+      interpreter.load(script);
+      interpreter.step(); // @if
+      interpreter.step(); // blocks at "inside"
+
+      interpreter.load(script, interpreter.getPc());
+      expect(interpreter.getControlState().ifStack).toEqual([
+        { hasMatched: true, ifPc: 0, endifPc: 2 },
+      ]);
+
+      interpreter.step(); // replays "inside"
+      bus.emit('input:click', { x: 0, y: 0 });
+      interpreter.step(); // @endif
+      interpreter.step(); // "after"
+
+      expect(errors).not.toHaveBeenCalled();
+    });
+
+    it('should mark an unreached @elseif as unmatched when rebuilding', () => {
+      const sayExecute = vi.fn();
+      registry.register({ type: 'say', execute: sayExecute });
+      const script = makeScript([
+        makeCmd('if', { expression: false }, 1),
+        makeCmd('elseif', { expression: true }, 2),
+        makeCmd('say', { text: 'branch' }, 3),
+        makeCmd('endif', {}, 4),
+      ]);
+
+      interpreter.load(script);
+      interpreter.step(); // @if false -> pc lands on @elseif
+
+      interpreter.load(script, interpreter.getPc());
+      expect(interpreter.getControlState().ifStack).toEqual([
+        { hasMatched: false, ifPc: 0, endifPc: 3 },
+      ]);
+
+      interpreter.step(); // @elseif true
+      interpreter.step(); // @say
+      expect(sayExecute).toHaveBeenCalledOnce();
+    });
+
+    it('should mark an unreached @else as unmatched when rebuilding', () => {
+      const sayExecute = vi.fn();
+      registry.register({ type: 'say', execute: sayExecute });
+      const script = makeScript([
+        makeCmd('if', { expression: false }, 1),
+        makeCmd('elseif', { expression: false }, 2),
+        makeCmd('say', { text: 'skip' }, 3),
+        makeCmd('else', {}, 4),
+        makeCmd('say', { text: 'fallback' }, 5),
+        makeCmd('endif', {}, 6),
+      ]);
+
+      interpreter.load(script);
+      interpreter.step(); // @if false
+      interpreter.step(); // @elseif false -> pc lands on @else
+
+      interpreter.load(script, interpreter.getPc());
+      expect(interpreter.getControlState().ifStack).toEqual([
+        { hasMatched: false, ifPc: 0, endifPc: 5 },
+      ]);
+
+      interpreter.step(); // @else
+      interpreter.step(); // @say fallback
+      expect(sayExecute).toHaveBeenCalledOnce();
+    });
+
+    it('should reject a corrupted control state without touching the run', () => {
+      const script = makeScript([
+        makeCmd('if', { expression: true }, 1),
+        makeCmd('say', {}, 2),
+        makeCmd('endif', {}, 3),
+      ]);
+      interpreter.load(script);
+      interpreter.step();
+      const beforePc = interpreter.getPc();
+      const beforeControl = interpreter.getControlState();
+
+      const invalid: ControlState[] = [
+        {
+          callStack: [],
+          ifStack: [{ hasMatched: true, ifPc: 0, endifPc: 1 }],
+        },
+        { callStack: [{ returnPc: 99, ifDepth: 0 }], ifStack: [] },
+        { callStack: [{ returnPc: 1, ifDepth: 2 }], ifStack: [] },
+        // returnPc must follow a @call, not an @if.
+        { callStack: [{ returnPc: 1, ifDepth: 0 }], ifStack: [] },
+        {
+          callStack: [],
+          ifStack: [{ hasMatched: true, ifPc: 0.5, endifPc: 2 }],
+        },
+      ];
+
+      let thrown: unknown;
+      try {
+        interpreter.load(script, 1, 'test', invalid[0]);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(VNScriptError);
+      expect((thrown as VNScriptError).phase).toBe('load');
+
+      for (const control of invalid) {
+        expect(() => interpreter.load(script, 1, 'test', control)).toThrow(
+          VNScriptError,
+        );
+      }
+      // A JSON null must not silently fall back to legacy reconstruction.
+      expect(() =>
+        interpreter.load(script, 1, 'test', null as unknown as ControlState),
+      ).toThrow(VNScriptError);
+      expect(interpreter.getPc()).toBe(beforePc);
+      expect(interpreter.getControlState()).toEqual(beforeControl);
     });
   });
 });

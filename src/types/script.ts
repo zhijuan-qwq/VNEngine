@@ -16,6 +16,28 @@ export interface Command {
   line: number;
 }
 
+/** 解释器的条件分支帧，随存档保存 */
+export interface IfState {
+  hasMatched: boolean;
+  /** 本块 @if 指令的下标 */
+  ifPc: number;
+  /** 本块配对 @endif 的下标 */
+  endifPc: number;
+}
+
+/** 解释器的调用帧，随存档保存 */
+export interface CallFrame {
+  returnPc: number;
+  /** 调用点的 ifStack 深度，return 时把块栈截断回此深度 */
+  ifDepth: number;
+}
+
+/** 解释器的控制流状态：分支栈与调用栈 */
+export interface ControlState {
+  callStack: CallFrame[];
+  ifStack: IfState[];
+}
+
 export interface ScriptContext {
   engine: VNEngine;
   interpreter: Interpreter;

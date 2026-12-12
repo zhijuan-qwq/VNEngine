@@ -677,7 +677,8 @@ Interpreter
 │
 ├── getPc(): number  // 外部只读；'waiting' 时返回 blockedPc，否则返回 pc
 ├── getBlockedCommandType(): string | null
-├── load(script: Script, startPc?: number, scriptId?: string): void
+├── getControlState(): ControlState  // 两个栈的拷贝，供存档
+├── load(script: Script, startPc?: number, scriptId?: string, control?: ControlState): void
 ├── step(): void                // 执行下一条命令
 ├── jump(name: string): void
 ├── call(name: string): void
@@ -719,10 +720,16 @@ step():
 `@jump` 跳出当前块时会弹出已不包含目标的块，但不会低于最内层调用帧的地板（`ifDepth`）；`@return` 把
 `ifStack` 截断回调用帧的 `ifDepth`。因此跳转/调用不会泄漏分支匹配态，也不会误报孤立的 `@endif`。
 
-`load(script, startPc?, scriptId?)` 会校验 `startPc` 为 `[0, commands.length]` 内的整数（`=== length` 视为
+`load(script, startPc?, scriptId?, control?)` 会校验 `startPc` 为 `[0, commands.length]` 内的整数（`=== length` 视为
 「已跑完」的合法还原态），否则抛出清晰错误——该参数来自存档还原（见 §14.3 `GameStateSnapshot.scriptPC`），
 非法值（负数、越界、非整数）需在装载阶段而非首次 `step()` 时暴露。`load` 会先校验再取消挂起的等待
 （`eventBus.off` + cleanup），避免旧脚本的监听器/定时器跨脚本串扰。
+
+`control` 是 `{ callStack, ifStack }` 的结构拷贝（`ControlState`），随存档保存。传入时逐帧校验后恢复
+（要求 `returnPc` 紧跟一条 `@call`，`ifDepth` 不超过当前 `ifStack` 深度），让读档能在
+`@if`/`@elseif`/`@else` 块内和 `@call` 子流程内继续；不传（旧存档）时 `callStack` 置空，并按
+`startPc` 之前的指令重建未闭合的 `ifStack`（旧存档落在活动 `@call` 内的返回地址无法恢复）。
+校验/重建都发生在改写解释器状态之前，失败时抛出 `phase: 'load'` 的 `VNScriptError`，不破坏当前运行。
 
 **等待期 `getPc()`：** 处于 `'waiting'` 时 `pc` 已指向阻塞命令之后，直接暴露会让存档恢复到错误位置，
 因此 `getPc()` 在等待期返回 `blockedPc`（阻塞命令本身，读档后重放该命令），非等待期返回 `pc`。
@@ -1218,6 +1225,8 @@ Settings **独立持久化（全局一份），不嵌入每个存档槽中**。�
 
 `SaveData` 和 `GameStateSnapshot` 的权威类型定义见 §14.3。`SaveData` **不含 settings** —— 设置走独立持久化（§9.1），不随存档槽读写。
 
+存档格式版本当前为 2：`GameStateSnapshot.control` 保存解释器的条件分支栈与调用栈。旧 v1 存档没有该字段，读档时按脚本 pc 重建 `ifStack`。
+
 ### 9.3 存档流程（SaveManager）
 
 ```
@@ -1230,8 +1239,9 @@ SaveManager.capture(engine, slot, thumbnail = ''):
      variableStore.dump() / ui.history.entries()
   2. 若阻塞在 @say 上（getBlockedCommandType() === 'say'）且历史非空，裁掉历史末条
      （该行重放时会再次记录，避免重复）
-  3. 组装 GameStateSnapshot { currentScript, scriptPC, variables, flags, bgImage,
-     characters, bgm, history, playTime }
+  3. 组装 GameStateSnapshot { currentScript, scriptPC, control, variables, flags,
+     bgImage, characters, bgm, history, playTime }
+     // control = interpreter.getControlState()，保存 ifStack / callStack
   4. 取当前对话文本截取（≤30字）作为 slotLabel
   5. 构建 SaveData { version, timestamp, thumbnail, slotLabel, gameState }
   6. storage.setItem(`save_${slot}`, JSON.stringify(saveData))  // IndexedDB 优先，降级 localStorage
@@ -1247,16 +1257,18 @@ Game.loadSlot(slot)
 SaveManager.restore(engine, slot):
   1. saveData = storage.getItem(`save_${slot}`)；空槽抛错，解析失败视为损坏
   2. migrate(saveData)：校验版本，高于当前 SAVE_VERSION 抛错
-  3. 恢复各子系统状态（顺序敏感）：
+  3. 先加载并校验脚本（失败时不改写其它子系统）：
+     a. script = await resourceManager.loadScript(gs.currentScript)
+        // loadScript 命中缓存则直接返回，不重复 fetch / 解析
+     b. scriptEngine.load(gs.currentScript, script, gs.scriptPC, gs.control)
+        // 传入 control 恢复分支/调用栈；旧存档缺省时重建 ifStack
+        // control 非法时抛出 phase: 'load' 的错误，变量/画面/音频尚未被覆盖
+  4. 再恢复其余子系统状态：
      a. variableStore.restore({ variables: gs.variables, flags: gs.flags })
-        // 变量先于脚本 load，分支条件按恢复后的变量求值
      b. ui.history.restore(gs.history)
      c. renderer.setState({ bgImage: gs.bgImage, characters: gs.characters })
      d. 有 bgm → emit('audio:play', { id, type: 'bgm', loop: true }) 触发加载 buffer，
         再 audio.setState(gs.bgm)；无 bgm → emit('audio:stop', { type: 'bgm' }) + setState(null)
-     e. script = await resourceManager.loadScript(gs.currentScript)
-        // loadScript 命中缓存则直接返回，不重复 fetch / 解析
-     f. scriptEngine.load(gs.currentScript, script, gs.scriptPC)
 ```
 
 读档的资源预加载优先走 pixi `Assets` 缓存（`Assets.cache`）与 `ResourceManager.cache`，命中则跳过网络请求。版本迁移由 `migrate(saveData)` 工具函数处理，按版本号逐级转换数据格式。
@@ -1790,6 +1802,7 @@ interface SaveData {
 interface GameStateSnapshot {
   currentScript: string;
   scriptPC: number; // 阻塞期即阻塞命令下标（见 §5.5 getPc 语义），读档会重放该命令
+  control?: ControlState; // ifStack/callStack；v1 旧存档缺省
   variables: Record<string, unknown>;
   flags: string[];
   bgImage: string | null; // ↓ 两项即 RendererState（见 §14.1）
