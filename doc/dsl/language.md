@@ -6,7 +6,7 @@
 
 正常情况下，一行写一条指令，执行顺序就是从上到下。
 
-唯一的例外是选项块：`@choice` 和 `@endchoice` 之间要写多行选项，它本身就是一个多行结构。
+例外是选项块和图层声明块：`@choice` / `@endchoice` 之间要写多行选项，`@layeredImage` / `@endlayeredImage` 之间要写多行图层声明，它们本身就是多行结构。
 
 空行会被忽略。缩进没有任何语法含义，只是让剧本更好读。整份脚本可以是空的，不会报错。
 
@@ -20,7 +20,7 @@
 @set $x 1 // 赋值
 ```
 
-不支持多行注释。
+不支持多行注释。图层声明块内部允许整行注释，也允许行尾注释。
 
 裸文本形式的元数据值会在 `//` 处截断，所以值本身含 `//` 时要用双引号：
 
@@ -170,6 +170,7 @@
 - 对话行：内联式 `Hero "你好"` 或 `@say Hero "你好"`；
 - 普通指令行，例如 `@bg classroom`；
 - 选项块 `@choice ... @endchoice`；
+- 图层声明块 `@layeredImage ... @endlayeredImage`；
 - 空行和注释行。
 
 标签用 `@label 名字` 声明，是跳转和调用的落脚点。标签名不能重复，重复会在解析阶段报错。标签可以出现在使用它的 `@jump` / `@call` 之前或之后。
@@ -346,14 +347,15 @@ Hero "你好。"
 
 下面这些词在特定位置有特殊含义。语法本身不禁止把它们当标签名或变量名，但建议避开，以免读起来混淆。
 
-| 类别     | 取值                                                                    |
-| -------- | ----------------------------------------------------------------------- |
-| 位置名   | `farLeft`、`left`、`center`、`right`、`farRight`、`offLeft`、`offRight` |
-| 转场名   | `fade`、`slide`、`slideL`、`slideR`、`zoom`、`none`                     |
-| 缓动名   | `linear`、`ease`、`easeIn`、`easeOut`、`easeInOut`                      |
-| 循环     | `loop`、`once`                                                          |
-| 对话模式 | `adv`、`nvl`                                                            |
-| 其他     | `all`（`@hide` 用）、`true`、`false`、`and`、`or`、`if`                 |
+| 类别       | 取值                                                                    |
+| ---------- | ----------------------------------------------------------------------- |
+| 位置名     | `farLeft`、`left`、`center`、`right`、`farRight`、`offLeft`、`offRight` |
+| 转场名     | `fade`、`slide`、`slideL`、`slideR`、`zoom`、`none`                     |
+| 缓动名     | `linear`、`ease`、`easeIn`、`easeOut`、`easeInOut`                      |
+| 循环       | `loop`、`once`                                                          |
+| 对话模式   | `adv`、`nvl`                                                            |
+| 图层保留词 | `always`、`group`、`preset`、`default`、`none`（`none` 也表示去掉该组） |
+| 其他       | `all`（`@hide` 用）、`true`、`false`、`and`、`or`、`if`                 |
 
 转场名或缓动名写错会作为参数错误报错；渲染层收到未知名字时仍分别按直切和 `linear` 回退。详见 [limitations.md](limitations.md)。
 
@@ -362,6 +364,7 @@ Hero "你好。"
 - 运算符两边没空格：`@set $x 1+2`，应写 `@set $x 1 + 2`。
 - 把连字符当减号：`@set $x $hp-1` 会去找名为 `hp-1` 的变量，应写 `$hp - 1`。
 - 选项块忘了 `@endchoice`，或者 `->` 后面没空格。
+- 图层声明块忘了 `@endlayeredImage`；变体行写在了 `group` 之前或别的组后面。
 - 颜色等以 `#` 开头的值没加引号：`color=#fff` 解析失败，应写 `color="#fff"`。
 - 时长忘了单位：`@wait 500`、`@shake 500` 会在运行时报错，应写 `500ms`。
 - 多余或拼错的参数：未知键、类型不对、多余位置参数都会在运行时报错。

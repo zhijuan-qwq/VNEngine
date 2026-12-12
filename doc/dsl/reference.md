@@ -100,7 +100,8 @@ Hero "早上好。"
 | 位置      | 否   | 按类型匹配；省略时为 `center`              |
 | 转场名    | 否   | 按类型匹配，或用 `transition=`             |
 | 时长      | 否   | 按类型匹配（必须带单位），或用 `duration=` |
-| `sprite=` | 否   | 立绘或表情 ID                              |
+| `sprite=` | 否   | 立绘或表情 ID；分层角色表示预设名          |
+| 图层键值  | 否   | 仅分层角色：`组名=变体名`，`none` 去掉该组 |
 
 位置可写 `farLeft`、`left`、`center`、`right`、`farRight`、`offLeft`、`offRight`。默认位置 `center`，默认转场 `fade`，默认时长 300ms。
 
@@ -148,14 +149,61 @@ Hero "早上好。"
 @sprite ch_hero angry fade 300ms
 ```
 
-| 参数   | 必填 | 说明                          |
-| ------ | ---- | ----------------------------- |
-| 角色id | 是   | 角色资源 ID，第一个位置参数   |
-| 立绘id | 是   | 立绘或表情 ID，第二个位置参数 |
-| 转场名 | 否   | 第三段位置参数                |
-| 时长   | 否   | 跟在转场名后面的位置参数      |
+| 参数     | 必填 | 说明                                           |
+| -------- | ---- | ---------------------------------------------- |
+| 角色id   | 是   | 角色资源 ID，第一个位置参数                    |
+| 立绘id   | 否   | 普通角色必填；分层角色可改用预设名（也可省略） |
+| 转场名   | 否   | 位置参数；分层角色写在预设名之后               |
+| 时长     | 否   | 跟在转场名后面的位置参数                       |
+| 图层键值 | 否   | 仅分层角色：`组名=变体名`，`none` 去掉该组     |
 
 默认转场 `fade`，默认时长 300ms。`@sprite` 也接受 `transition=` / `duration=` 键值写法。
+
+对分层角色，第二个位置参数先按预设名匹配，否则按转场名匹配；两者都不是会报错。预设和图层键值至少要有一个。例如 `@sprite ch_hero smile` 套用预设，`@sprite ch_hero eyes=closed fade 200ms` 只改一组，`@sprite ch_hero glasses=none` 去掉一组。
+
+### `@layeredImage`
+
+```vns
+@layeredImage ch_hero
+  always hero_body
+
+  group eyes default=open
+    open hero_eyes_open
+    smile hero_eyes_smile
+    closed hero_eyes_closed
+
+  group outfit default=uniform
+    uniform hero_uniform
+    casual hero_casual
+
+  group glasses
+    on hero_glasses
+
+  preset smile eyes=smile
+@endlayeredImage
+
+@show ch_hero left
+@sprite ch_hero smile
+@sprite ch_hero eyes=closed fade 200ms
+@sprite ch_hero glasses=on outfit=casual
+@sprite ch_hero glasses=none
+@hide ch_hero
+```
+
+用一个声明块定义由多张同尺寸画布叠成的分层角色；显示时继续使用 `@show` / `@sprite` / `@hide`。
+
+块内只有四种行：
+
+- `always 资源id`：固定图层。
+- `group 组名 [default=变体名]`：独占一组，后面紧跟若干 `变体名 资源id` 行。
+- `preset 名字 组=变体 ...`：预设，可在组之前或之后声明。
+- 空行和整行注释。
+
+`always` 与各组按出现顺序从下往上叠放；需要压在最上面的图层，把它写在最后（只含一个变体的组即可）。缩进没有语义。组没写 `default=` 时默认不显示；使用时写 `none` 去掉该组。
+
+保留词 `always`、`group`、`preset`、`default`、`none`、`true`、`false` 不能用作变体名；组名不能是 `sprite`、`transition`、`duration`。声明与位置无关，加载脚本时统一收集。声明块本身执行时是空操作，没有事件。
+
+事件：无。
 
 ## 音频
 
