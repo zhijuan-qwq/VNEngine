@@ -374,6 +374,24 @@ describe('Renderer', () => {
       expect(errors).toHaveLength(0);
     });
 
+    it('should report a layered sprite event without layers', async () => {
+      const { bus, renderer, errors } = createLayeredRenderer();
+
+      bus.emit('character:show', {
+        id: 'layered',
+        position: 'center',
+        layers: { eyes: 'open' },
+      });
+      await flush();
+
+      bus.emit('character:sprite', { id: 'layered', sprite: 'ignored' });
+
+      expect(errors).toHaveLength(1);
+      expect(renderer.getCharacterState('layered')).toMatchObject({
+        layers: { eyes: 'open' },
+      });
+    });
+
     it('should handle a sprite event immediately after show', async () => {
       const { bus, renderer, errors } = createLayeredRenderer();
 

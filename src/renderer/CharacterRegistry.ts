@@ -303,6 +303,7 @@ export class CharacterRegistry {
           void this.swapGroup(
             existing,
             item,
+            previous[item.name] ?? null,
             target[item.name] ?? null,
             payload.transition,
             payload.duration,
@@ -391,6 +392,7 @@ export class CharacterRegistry {
         void this.swapGroup(
           entry,
           item,
+          previous[item.name] ?? null,
           target[item.name] ?? null,
           transition,
           duration,
@@ -665,18 +667,25 @@ export class CharacterRegistry {
     current.baseTexture = base;
   }
 
-  /** 只替换指定组；非 none 的转场统一按交叉淡入处理 */
+  /**
+   * 只替换指定组；非 none 的转场统一按交叉淡入处理。
+   * 贴图加载失败时把该组的记账值回滚到 previous，避免状态/存档领先于画面。
+   */
   private async swapGroup(
     entry: CharacterEntry,
     group: LayeredImageGroup,
+    previous: string | null,
     variant: string | null,
     transition?: string,
     duration?: number,
   ): Promise<void> {
-    const slot = entry.groupSlots?.get(group.name);
-    if (!slot) return;
     const token = (entry.groupTokens?.get(group.name) ?? 0) + 1;
     entry.groupTokens?.set(group.name, token);
+    const slot = entry.groupSlots?.get(group.name);
+    if (!slot) {
+      this.revertGroup(entry, group, previous, variant, token);
+      return;
+    }
 
     const ms = duration ?? DEFAULT_TRANSITION_DURATION;
     const spec = parseTransition(transition);
@@ -702,10 +711,14 @@ export class CharacterRegistry {
             `variant "${variant}".`,
         ),
       );
+      this.revertGroup(entry, group, previous, variant, token);
       return;
     }
     const texture = await this.loadLayerTexture(def.asset);
-    if (!texture) return;
+    if (!texture) {
+      this.revertGroup(entry, group, previous, variant, token);
+      return;
+    }
     if (
       this.entries.get(entry.id) !== entry ||
       entry.groupTokens?.get(group.name) !== token
@@ -729,6 +742,22 @@ export class CharacterRegistry {
       duration: ms,
       easing: easeOut,
     });
+  }
+
+  /** 仅当该组仍停在这回失败的尝试上时回滚，避免覆盖更新的事件目标 */
+  private revertGroup(
+    entry: CharacterEntry,
+    group: LayeredImageGroup,
+    previous: string | null,
+    attempted: string | null,
+    token: number,
+  ): void {
+    if (this.entries.get(entry.id) !== entry) return;
+    if (entry.groupTokens?.get(group.name) !== token) return;
+    const layers = entry.layers;
+    if (!layers) return;
+    if ((layers[group.name] ?? null) !== attempted) return;
+    layers[group.name] = previous;
   }
 
   private fadeOutLayerSprite(

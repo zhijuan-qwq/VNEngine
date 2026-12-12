@@ -776,6 +776,33 @@ describe('CharacterRegistry', () => {
       expect(slotOf(view, 'eyes')?.children[0]?.label).toBe('eyes_closed');
     });
 
+    it('should roll back group state when its texture fails to load', async () => {
+      const { registry, parent, errors } = makeLayeredRegistry((asset) =>
+        asset === 'eyes_closed'
+          ? Promise.reject(new Error('texture unavailable'))
+          : Promise.resolve(newTexture()),
+      );
+      registry.show({ id: 'ch_hero', position: 'center' });
+      await flush();
+
+      registry.changeLayers(
+        'ch_hero',
+        { eyes: 'closed', glasses: null },
+        'none',
+        0,
+      );
+      await flush();
+
+      expect(registry.getCharacterState('ch_hero')).toMatchObject({
+        layers: { eyes: 'open', glasses: null },
+      });
+      const view = parent.children[0] as Container;
+      expect(slotOf(view, 'eyes')?.children.map((c) => c.label)).toEqual([
+        'eyes_open',
+      ]);
+      expect(errors).toHaveLength(1);
+    });
+
     it('should report target layers while a group texture is loading', async () => {
       const load = deferred<Texture>();
       const { registry } = makeLayeredRegistry((asset) =>
