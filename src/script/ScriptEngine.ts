@@ -1,11 +1,7 @@
 import type { VNEngine } from '@/types/engine';
-import type { Script } from '@/types/script';
+import type { ControlState, Script } from '@/types/script';
 import VariableStore from './VariableStore';
-import Interpreter, {
-  FLOW_COMMANDS,
-  assertValidStartPc,
-  type ControlState,
-} from './Interpreter';
+import Interpreter, { FLOW_COMMANDS, assertValidStartPc } from './Interpreter';
 import CommandRegistry from './CommandRegistry';
 import { registerBuiltinCommands } from './commands';
 import { VNScriptError } from './errors';

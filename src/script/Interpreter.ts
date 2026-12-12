@@ -1,4 +1,11 @@
-import type { Command, Script, ScriptContext } from '@/types/script';
+import type {
+  CallFrame,
+  Command,
+  ControlState,
+  IfState,
+  Script,
+  ScriptContext,
+} from '@/types/script';
 import type { VariableStore } from './VariableStore';
 import type { CommandRegistry } from './CommandRegistry';
 import type { VNEngine } from '@/types/engine';
@@ -35,25 +42,6 @@ export function assertValidStartPc(
   }
 }
 
-export interface IfState {
-  hasMatched: boolean;
-  /** 本块 @if 指令的下标 */
-  ifPc: number;
-  /** 本块配对 @endif 的下标 */
-  endifPc: number;
-}
-
-export interface CallFrame {
-  returnPc: number;
-  /** 调用点的 ifStack 深度，return 时把块栈截断回此深度 */
-  ifDepth: number;
-}
-
-export interface ControlState {
-  callStack: CallFrame[];
-  ifStack: IfState[];
-}
-
 interface PendingWait {
   event: EventName;
   cancel: () => void;
@@ -78,7 +66,7 @@ function findMatchingEndifIn(
   );
 }
 
-export function assertValidControlState(
+function assertValidControlState(
   control: ControlState,
   script: Script,
   scriptId: string,
@@ -91,7 +79,12 @@ export function assertValidControlState(
   const { commands } = script;
   const commandCount = commands.length;
 
-  if (!Array.isArray(control.ifStack) || !Array.isArray(control.callStack)) {
+  if (
+    typeof control !== 'object' ||
+    control === null ||
+    !Array.isArray(control.ifStack) ||
+    !Array.isArray(control.callStack)
+  ) {
     throw bad('missing stacks');
   }
 
@@ -135,7 +128,8 @@ export function assertValidControlState(
       !Number.isInteger(frame.ifDepth) ||
       frame.ifDepth < 0 ||
       frame.ifDepth > control.ifStack.length ||
-      frame.ifDepth < previousDepth
+      frame.ifDepth < previousDepth ||
+      commands[frame.returnPc - 1]?.type !== 'call'
     ) {
       throw bad('call frame');
     }
@@ -205,7 +199,7 @@ class Interpreter {
     // cannot leave the current run half-replaced.
     let nextCallStack: CallFrame[];
     let nextIfStack: IfState[];
-    if (control) {
+    if (control !== undefined) {
       assertValidControlState(control, script, scriptId);
       nextCallStack = control.callStack.map((frame) => ({ ...frame }));
       nextIfStack = control.ifStack.map((frame) => ({ ...frame }));
@@ -309,7 +303,7 @@ class Interpreter {
       case 'if': {
         // Scan for the matching @endif up front so an unclosed block is
         // reported whether or not the condition is taken.
-        const endifPc = this.findMatchingEndif(this.pc);
+        const endifPc = findMatchingEndifIn(this.script.commands, this.pc);
         const condition = evaluateExpression(
           command.args.expression,
           this.store,
@@ -395,10 +389,6 @@ class Interpreter {
       }
     }
     return endifPc;
-  }
-
-  private findMatchingEndif(fromPc: number): number {
-    return findMatchingEndifIn(this.script.commands, fromPc);
   }
 
   // Old saves carry no control state. Executing up to the saved pc implies every

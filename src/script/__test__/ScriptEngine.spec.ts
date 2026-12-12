@@ -2,6 +2,7 @@ import ScriptEngine from '../ScriptEngine';
 import EventBus from '../../core/EventBus';
 import VariableStore from '../VariableStore';
 import Parser from '../Parser';
+import { VNScriptError } from '../errors';
 import type { EngineEvents } from '@/types/events';
 import type { VNEngine } from '@/types/engine';
 import type { Script } from '@/types/script';
@@ -553,6 +554,22 @@ describe('ScriptEngine', () => {
 
       expect(errors).not.toHaveBeenCalled();
       expect(sayTexts).toEqual(['inside', 'after']);
+    });
+
+    it('should keep currentScript when the control state is invalid', () => {
+      store.set('x', 1);
+      const script = makeScript('@if $x > 0\nHero "inside"\n@endif\n');
+      engine.load('good', script);
+      const before = engine.getState();
+
+      expect(() =>
+        engine.load('bad', script, 0, {
+          callStack: [],
+          ifStack: [{ hasMatched: true, ifPc: 0, endifPc: 99 }],
+        }),
+      ).toThrow(VNScriptError);
+
+      expect(engine.getState()).toEqual(before);
     });
 
     it('should keep flow state when saving inside a choice branch', () => {

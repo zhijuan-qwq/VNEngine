@@ -1,9 +1,9 @@
-import Interpreter, { type ControlState } from '../Interpreter';
+import Interpreter from '../Interpreter';
 import { VNScriptError } from '../errors';
 import CommandRegistry from '../CommandRegistry';
 import VariableStore from '../VariableStore';
 import EventBus from '../../core/EventBus';
-import type { Script, CommandHandler } from '@/types/script';
+import type { CommandHandler, ControlState, Script } from '@/types/script';
 import type { VNEngine } from '@/types/engine';
 
 function makeCmd(
@@ -46,6 +46,23 @@ function makeBlockingSay(): CommandHandler {
 
 function roundTrip(control: ControlState): ControlState {
   return JSON.parse(JSON.stringify(control)) as ControlState;
+}
+
+function makeSayRecorder(bus: EventBus): {
+  errors: ReturnType<typeof vi.fn>;
+  sayTexts: string[];
+} {
+  const errors = vi.fn();
+  const sayTexts: string[] = [];
+  bus.on('script:error', errors);
+  bus.on('script:command', (payload) => {
+    const { cmd, args } = payload as {
+      cmd: string;
+      args: Record<string, unknown>;
+    };
+    if (cmd === 'say') sayTexts.push(args.text as string);
+  });
+  return { errors, sayTexts };
 }
 
 describe('Interpreter', () => {
@@ -1138,16 +1155,7 @@ describe('Interpreter', () => {
 
     it('should resume inside an @if block after restore', () => {
       registry.register(makeBlockingSay());
-      const errors = vi.fn();
-      const sayTexts: string[] = [];
-      bus.on('script:error', errors);
-      bus.on('script:command', (payload) => {
-        const { cmd, args } = payload as {
-          cmd: string;
-          args: Record<string, unknown>;
-        };
-        if (cmd === 'say') sayTexts.push(args.text as string);
-      });
+      const { errors, sayTexts } = makeSayRecorder(bus);
       const script = makeScript([
         makeCmd('if', { expression: true }, 1),
         makeCmd('say', { text: 'inside' }, 2),
@@ -1176,8 +1184,7 @@ describe('Interpreter', () => {
 
     it('should resume inside nested @if blocks', () => {
       registry.register(makeBlockingSay());
-      const errors = vi.fn();
-      bus.on('script:error', errors);
+      const { errors } = makeSayRecorder(bus);
       const script = makeScript([
         makeCmd('if', { expression: true }, 1),
         makeCmd('if', { expression: true }, 2),
@@ -1211,16 +1218,7 @@ describe('Interpreter', () => {
 
     it('should resume inside an @elseif branch', () => {
       registry.register(makeBlockingSay());
-      const errors = vi.fn();
-      const sayTexts: string[] = [];
-      bus.on('script:error', errors);
-      bus.on('script:command', (payload) => {
-        const { cmd, args } = payload as {
-          cmd: string;
-          args: Record<string, unknown>;
-        };
-        if (cmd === 'say') sayTexts.push(args.text as string);
-      });
+      const { errors, sayTexts } = makeSayRecorder(bus);
       const script = makeScript([
         makeCmd('if', { expression: false }, 1),
         makeCmd('say', { text: 'skip' }, 2),
@@ -1252,16 +1250,7 @@ describe('Interpreter', () => {
 
     it('should resume inside an @else branch', () => {
       registry.register(makeBlockingSay());
-      const errors = vi.fn();
-      const sayTexts: string[] = [];
-      bus.on('script:error', errors);
-      bus.on('script:command', (payload) => {
-        const { cmd, args } = payload as {
-          cmd: string;
-          args: Record<string, unknown>;
-        };
-        if (cmd === 'say') sayTexts.push(args.text as string);
-      });
+      const { errors, sayTexts } = makeSayRecorder(bus);
       const script = makeScript([
         makeCmd('if', { expression: false }, 1),
         makeCmd('elseif', { expression: false }, 2),
@@ -1295,16 +1284,7 @@ describe('Interpreter', () => {
 
     it('should resume inside an @call sub-flow', () => {
       registry.register(makeBlockingSay());
-      const errors = vi.fn();
-      const sayTexts: string[] = [];
-      bus.on('script:error', errors);
-      bus.on('script:command', (payload) => {
-        const { cmd, args } = payload as {
-          cmd: string;
-          args: Record<string, unknown>;
-        };
-        if (cmd === 'say') sayTexts.push(args.text as string);
-      });
+      const { errors, sayTexts } = makeSayRecorder(bus);
       const script = makeScript([
         makeCmd('label', { name: 'main' }, 1),
         makeCmd('call', { '0': 'sub' }, 2),
@@ -1337,8 +1317,7 @@ describe('Interpreter', () => {
 
     it('should resume an @if block opened inside an @call', () => {
       registry.register(makeBlockingSay());
-      const errors = vi.fn();
-      bus.on('script:error', errors);
+      const { errors } = makeSayRecorder(bus);
       const script = makeScript([
         makeCmd('if', { expression: true }, 1),
         makeCmd('call', { '0': 'sub' }, 2),
@@ -1382,8 +1361,7 @@ describe('Interpreter', () => {
 
     it('should rebuild the if stack for a legacy save without control', () => {
       registry.register(makeBlockingSay());
-      const errors = vi.fn();
-      bus.on('script:error', errors);
+      const { errors } = makeSayRecorder(bus);
       const script = makeScript([
         makeCmd('if', { expression: true }, 1),
         makeCmd('say', { text: 'inside' }, 2),
@@ -1431,6 +1409,32 @@ describe('Interpreter', () => {
       expect(sayExecute).toHaveBeenCalledOnce();
     });
 
+    it('should mark an unreached @else as unmatched when rebuilding', () => {
+      const sayExecute = vi.fn();
+      registry.register({ type: 'say', execute: sayExecute });
+      const script = makeScript([
+        makeCmd('if', { expression: false }, 1),
+        makeCmd('elseif', { expression: false }, 2),
+        makeCmd('say', { text: 'skip' }, 3),
+        makeCmd('else', {}, 4),
+        makeCmd('say', { text: 'fallback' }, 5),
+        makeCmd('endif', {}, 6),
+      ]);
+
+      interpreter.load(script);
+      interpreter.step(); // @if false
+      interpreter.step(); // @elseif false -> pc lands on @else
+
+      interpreter.load(script, interpreter.getPc());
+      expect(interpreter.getControlState().ifStack).toEqual([
+        { hasMatched: false, ifPc: 0, endifPc: 5 },
+      ]);
+
+      interpreter.step(); // @else
+      interpreter.step(); // @say fallback
+      expect(sayExecute).toHaveBeenCalledOnce();
+    });
+
     it('should reject a corrupted control state without touching the run', () => {
       const script = makeScript([
         makeCmd('if', { expression: true }, 1),
@@ -1449,6 +1453,8 @@ describe('Interpreter', () => {
         },
         { callStack: [{ returnPc: 99, ifDepth: 0 }], ifStack: [] },
         { callStack: [{ returnPc: 1, ifDepth: 2 }], ifStack: [] },
+        // returnPc must follow a @call, not an @if.
+        { callStack: [{ returnPc: 1, ifDepth: 0 }], ifStack: [] },
         {
           callStack: [],
           ifStack: [{ hasMatched: true, ifPc: 0.5, endifPc: 2 }],
@@ -1469,6 +1475,10 @@ describe('Interpreter', () => {
           VNScriptError,
         );
       }
+      // A JSON null must not silently fall back to legacy reconstruction.
+      expect(() =>
+        interpreter.load(script, 1, 'test', null as unknown as ControlState),
+      ).toThrow(VNScriptError);
       expect(interpreter.getPc()).toBe(beforePc);
       expect(interpreter.getControlState()).toEqual(beforeControl);
     });

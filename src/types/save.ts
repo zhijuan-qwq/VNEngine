@@ -1,5 +1,5 @@
 import type { CharacterState, VNEngine } from './engine';
-import type { ControlState } from '@/script/Interpreter';
+import type { ControlState } from './script';
 
 export interface SaveData {
   version: number;
