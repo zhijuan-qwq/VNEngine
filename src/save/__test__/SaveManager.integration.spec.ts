@@ -1,6 +1,6 @@
 import EventBus from '@/core/EventBus';
 import type { EngineEvents } from '@/types/events';
-import type { DialogueEntry, VNEngine } from '@/types/engine';
+import type { CharacterState, DialogueEntry, VNEngine } from '@/types/engine';
 import type { Script } from '@/types/script';
 import VariableStore from '@/script/VariableStore';
 import ScriptEngine from '@/script/ScriptEngine';
@@ -29,14 +29,17 @@ interface Harness {
   engine: VNEngine;
   script: ScriptEngine;
   variableStore: VariableStore;
+  rendererSetState: ReturnType<typeof vi.fn>;
 }
 
 function makeEngine(
   scripts: Map<string, Script>,
   history: DialogueEntry[] = [],
+  characters: CharacterState[] = [],
 ): Harness {
   const bus = new EventBus<EngineEvents>();
   const variableStore = new VariableStore();
+  const rendererSetState = vi.fn();
   const engine = {
     eventBus: bus,
     variableStore,
@@ -50,8 +53,9 @@ function makeEngine(
       },
     },
     renderer: {
-      getState: () => ({ bgImage: null, characters: [] }),
-      setState: () => {},
+      getState: () => ({ bgImage: null, characters }),
+      setState: rendererSetState,
+      getCharacterState: () => null,
     },
     audio: { getState: () => null, setState: () => {} },
     ui: {
@@ -66,7 +70,7 @@ function makeEngine(
   } as unknown as VNEngine;
   const script = new ScriptEngine(engine, variableStore);
   (engine as unknown as { script: ScriptEngine }).script = script;
-  return { engine, script, variableStore };
+  return { engine, script, variableStore, rendererSetState };
 }
 
 function makeRecorder(engine: VNEngine): {
@@ -310,6 +314,59 @@ describe('SaveManager integration', () => {
 
     expect(errors).not.toHaveBeenCalled();
     expect(says).toEqual(['inside', 'after']);
+  });
+
+  it('should restore layered declarations from auxiliary scripts', async () => {
+    const current = new Parser().parseScript('@set $a 1\n');
+    const declarer = new Parser().parseScript(
+      '@layeredImage ch_hero\n  always body\n@endlayeredImage\n',
+    );
+    const scripts = new Map([
+      ['chapter1', current],
+      ['decl', declarer],
+    ]);
+    const storage = new MemoryStorage();
+    const manager = new SaveManager({ storage });
+    const layers: Record<string, string | null> = { eyes: 'open' };
+
+    const source = makeEngine(
+      scripts,
+      [],
+      [{ id: 'ch_hero', position: 'center', opacity: 1, layers }],
+    );
+    source.script.load('chapter1', current);
+    source.script.registerLayeredImageScript('decl', declarer);
+    await manager.capture(source.engine, 0);
+
+    const fresh = makeEngine(scripts);
+    await manager.restore(fresh.engine, 0);
+
+    expect(fresh.script.getLayeredImage('ch_hero')).not.toBeNull();
+    expect(fresh.rendererSetState).toHaveBeenCalledWith({
+      bgImage: null,
+      characters: [{ id: 'ch_hero', position: 'center', opacity: 1, layers }],
+    });
+  });
+
+  it('should not switch scripts when an auxiliary layered script is missing', async () => {
+    const current = new Parser().parseScript('@set $a 1\n');
+    const scripts = new Map([['chapter1', current]]);
+    const storage = new MemoryStorage();
+    const manager = new SaveManager({ storage });
+
+    const source = makeEngine(scripts);
+    source.script.load('chapter1', current);
+    await manager.capture(source.engine, 0);
+
+    const raw = JSON.parse(storage.getItem('save_0') as string);
+    raw.gameState.layeredScripts = ['missing'];
+    storage.setItem('save_0', JSON.stringify(raw));
+
+    const fresh = makeEngine(scripts);
+    await expect(manager.restore(fresh.engine, 0)).rejects.toThrow(
+      'not found in manifest',
+    );
+    expect(fresh.script.getState().currentScript).toBe('');
   });
 
   it('should reject an empty slot', async () => {

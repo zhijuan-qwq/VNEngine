@@ -311,6 +311,27 @@ describe('SaveManager', () => {
       expect(h.parts.scriptRestoreLayeredImages).not.toHaveBeenCalled();
     });
 
+    it('should switch the interpreter only after layered scripts load', async () => {
+      const h = makeHarness();
+      h.parts.scriptGetLayeredImageScripts.mockReturnValue([
+        'chapter1',
+        'extra',
+      ]);
+      await h.manager.capture(h.engine, 0);
+      h.parts.scriptLoad.mockClear();
+      h.parts.loadScript.mockImplementation(async (id: string) => {
+        if (id === 'extra') throw new Error('missing extra script');
+        return { name: id, layeredImages: new Map() };
+      });
+
+      await expect(h.manager.restore(h.engine, 0)).rejects.toThrow(
+        'missing extra script',
+      );
+
+      expect(h.parts.scriptLoad).not.toHaveBeenCalled();
+      expect(h.parts.scriptRestoreLayeredImages).toHaveBeenCalled();
+    });
+
     it('should roll the layered registry back when restore fails', async () => {
       const h = makeHarness();
       await h.manager.capture(h.engine, 0);

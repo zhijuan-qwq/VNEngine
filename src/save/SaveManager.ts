@@ -131,10 +131,9 @@ class SaveManager implements ISaveManager {
     const layeredSnapshot = engine.script.snapshotLayeredImages();
     engine.script.resetLayeredImages();
     try {
-      // 先加载并校验脚本/control（load 失败时不改写其它子系统），再应用变量、
-      // 画面与音频；若先恢复这些状态，损坏的 control 会留下半恢复的会话。
+      // 先加载全部脚本并把分层声明注册/校验完，再切换解释器；这样辅助脚本
+      // 缺失或声明冲突时不会留下“解释器已切到存档脚本、画面仍是旧会话”的半恢复状态。
       const script = await engine.resource.loadScript(gs.currentScript);
-      engine.script.load(gs.currentScript, script, gs.scriptPC, gs.control);
 
       // 存档记录了提供分层声明的脚本；只注册声明，不执行它们的解释器。
       const registered = new Set([gs.currentScript]);
@@ -144,6 +143,10 @@ class SaveManager implements ISaveManager {
         const layeredScript = await engine.resource.loadScript(scriptId);
         engine.script.registerLayeredImageScript(scriptId, layeredScript);
       }
+
+      // script.load 内部的 assertCompatible 会在解释器切换前发现当前脚本与
+      // 已注册声明的冲突；随后才校验 control 并切换 currentScript。
+      engine.script.load(gs.currentScript, script, gs.scriptPC, gs.control);
 
       engine.variableStore.restore({
         variables: gs.variables,
