@@ -237,10 +237,10 @@ Game 创建时传入 `EngineEvents` 类型参数，所有事件订阅和发布�
 | `script:end`             | 脚本执行完毕   | `{}`                                                                                               |
 | `script:error`           | 脚本执行出错   | `{ message: string; script: string; line?: number; command?: string }`                             |
 | `render:frame`           | 每帧渲染后     | `{ dt: number }`                                                                                   |
-| `character:show`         | 角色立绘显示   | `{ id: string; position: Position; sprite?; transition?; duration? }`                              |
+| `character:show`         | 角色立绘显示   | `{ id: string; position: Position; sprite?; layers?; transition?; duration? }`                     |
 | `character:hide`         | 角色立绘隐藏   | `{ id: string; transition?; duration? }`                                                           |
 | `character:move`         | 角色移动       | `{ id: string; position: Position; duration?; easing? }`                                           |
-| `character:sprite`       | 角色立绘切换   | `{ id: string; sprite: string; transition?; duration? }`                                           |
+| `character:sprite`       | 角色立绘切换   | `{ id: string; sprite?; layers?; transition?; duration? }`                                         |
 | `bg:change`              | 背景切换       | `{ id: string; transition?; duration? }`                                                           |
 | `audio:play`             | 音频播放       | `{ id: string; type: 'bgm' \| 'se' \| 'voice' \| 'ambient'; loop?; loopCount?; fadeIn?; volume? }` |
 | `audio:stop`             | 音频停止       | `{ id?: string; type: 'bgm' \| 'se' \| 'voice' \| 'ambient'; fadeOut? }`                           |
@@ -380,6 +380,7 @@ sprite.eventMode = 'static'; // 需要接收交互事件时
 - 同一角色重复 `character:show` 只更新立绘/位置，不重建 Sprite；`character:hide` 的 `id` 为 `'all'` 时全部退场。
 - 记账与视图分离：`character:show` 先登记目标（位置/立绘名）再异步加载纹理，视图（pixi `Sprite`）在纹理就绪后建立。加载途中到达的 `move`/`character:sprite`/重复 `show` 改的是记账值，建立视图时按最新值摆位——`ScriptEngine` 每帧只走一条命令，`@show` 后紧跟的 `@move` 可能早于纹理到达，丢弃它会让脚本状态与画面不一致。加载失败（资源缺失）时清掉记账并报错，不留「渲染不出来的角色」。
 - 记账语义：`position` 记最近一次请求的位置（补间中途按目标记账）；`spriteId` 记「画面上那张（或视图即将建立的）立绘」——交叉淡入期间仍是旧名，补间结束、纹理真正换掉时才记账；换立绘的素材加载失败则保持旧名并报错（存档不会因此丢角色）。
+- 分层角色（`@layeredImage`）：每个角色一个 `sortableChildren` Container，`always` 图层与每个组各占一个 slot，`zIndex` 取声明中的 stack 序号。`character:show` / `character:sprite` 携带完整的 `layers`；entry 同步登记目标状态后再异步加载贴图，因此 `@show` 后紧跟的 `@sprite` 能读到目标层。切组只处理发生变化的组，非 `none` 转场按交叉淡入处理；贴图加载失败时该组记账值回滚到旧变体，避免状态/存档领先于画面。entry 创建时捕获声明，后续切换与退场不再查全局注册表，读档重置注册表不会影响屏幕上旧角色的收尾。
 
 **背景约定（BackgroundManager）：** 新背景以 `Sprite` 叠在旧背景之上入场（alpha 0→1），旧背景同时淡出并在补间结束后销毁；`transition: 'none'` 或 `duration <= 0` 时直切。背景按逻辑分辨率原尺寸摆放，不做缩放（美术资源按逻辑分辨率制作）。`slide` 从右、`slideL` 从左整屏滑入（见 §4.6）。每次 `bg:change` 都作废在途的背景加载（后到的命令为准）：重复指定当前背景是 no-op，但仍会拦下慢吞吞的旧请求。
 
@@ -1225,7 +1226,7 @@ Settings **独立持久化（全局一份），不嵌入每个存档槽中**。�
 
 `SaveData` 和 `GameStateSnapshot` 的权威类型定义见 §14.3。`SaveData` **不含 settings** —— 设置走独立持久化（§9.1），不随存档槽读写。
 
-存档格式版本当前为 2：`GameStateSnapshot.control` 保存解释器的条件分支栈与调用栈。旧 v1 存档没有该字段，读档时按脚本 pc 重建 `ifStack`。
+存档格式版本当前为 2：`GameStateSnapshot.control` 保存解释器的条件分支栈与调用栈。旧 v1 存档没有该字段，读档时按脚本 pc 重建 `ifStack`。分层角色另有可选的 `layeredScripts` 与 `CharacterState.layers`：读档先加载并注册这些脚本的声明，再切换解释器与恢复画面；声明脚本缺失时不会留下半切换状态。
 
 ### 9.3 存档流程（SaveManager）
 
@@ -1620,6 +1621,7 @@ interface EngineEvents {
     id: string;
     position: Position;
     sprite?: string;
+    layers?: Record<string, string | null>; // 分层角色的完整组状态
     transition?: string;
     duration?: number;
   };
@@ -1632,7 +1634,8 @@ interface EngineEvents {
   };
   'character:sprite': {
     id: string;
-    sprite: string;
+    sprite?: string;
+    layers?: Record<string, string | null>;
     transition?: string;
     duration?: number;
   };
@@ -1686,10 +1689,12 @@ type EasingFn = (t: number) => number; // t ∈ [0, 1]
 
 interface CharacterState {
   id: string;
-  // 画面上那张立绘的名字：视图未建立时是请求的目标名，交叉淡入期间仍是旧名（见 §4.3）
-  spriteId: string;
+  // 普通立绘：画面上那张立绘的名字；分层角色省略（见 §4.3）
+  spriteId?: string;
   position: Position; // 最近一次请求的位置（补间中途也按目标位置记账）
   opacity: number; // 当前 alpha（0-1）；视图还没建好时为请求的目标值
+  // 分层角色的完整组状态；null 表示该组不显示
+  layers?: Record<string, string | null>;
 }
 
 /** 渲染子系统快照（存档/读档） */
@@ -1702,6 +1707,8 @@ interface IRenderer {
   update(dt: number): void;
   getState(): RendererState;
   setState(state: RendererState): void;
+  // 单个角色的当前状态；未显示时为 null（脚本 handler 合并分层状态用）
+  getCharacterState(id: string): CharacterState | null;
   // 画布尺寸变化时由 Game 调用，内部转发给 ScaleManager（见 §4.1/§4.8）
   resize(size: { width: number; height: number }): void;
   // 屏幕空间 UI 层（Renderer 预建，恒存在），供 UIManager 挂载 root（见 §8.1）
@@ -1807,6 +1814,7 @@ interface GameStateSnapshot {
   flags: string[];
   bgImage: string | null; // ↓ 两项即 RendererState（见 §14.1）
   characters: CharacterState[];
+  layeredScripts?: string[]; // 提供分层声明的脚本 id；读档时静默重注册
   bgm: { id: string; progress: number } | null;
   history: DialogueEntrySnapshot[];
   playTime: number; // 累计游玩时间（毫秒）
