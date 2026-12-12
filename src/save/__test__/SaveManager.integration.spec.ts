@@ -5,6 +5,7 @@ import type { Script } from '@/types/script';
 import VariableStore from '@/script/VariableStore';
 import ScriptEngine from '@/script/ScriptEngine';
 import Parser from '@/script/Parser';
+import { VNScriptError } from '@/script/errors';
 import { SaveManager } from '../SaveManager';
 import type { StorageProvider } from '../SaveStorage';
 
@@ -66,6 +67,17 @@ function makeEngine(
   const script = new ScriptEngine(engine, variableStore);
   (engine as unknown as { script: ScriptEngine }).script = script;
   return { engine, script, variableStore };
+}
+
+function makeRecorder(engine: VNEngine): {
+  says: string[];
+  errors: ReturnType<typeof vi.fn>;
+} {
+  const says: string[] = [];
+  const errors = vi.fn();
+  engine.eventBus.on('script:say', (payload) => says.push(payload.text));
+  engine.eventBus.on('script:error', errors);
+  return { says, errors };
 }
 
 describe('SaveManager integration', () => {
@@ -157,12 +169,7 @@ describe('SaveManager integration', () => {
     await manager.capture(source.engine, 0);
 
     const fresh = makeEngine(scripts);
-    const says: string[] = [];
-    const errors = vi.fn();
-    fresh.engine.eventBus.on('script:say', (payload) =>
-      says.push(payload.text),
-    );
-    fresh.engine.eventBus.on('script:error', errors);
+    const { says, errors } = makeRecorder(fresh.engine);
     await manager.restore(fresh.engine, 0);
 
     fresh.script.update(); // replays "inside"
@@ -193,12 +200,7 @@ describe('SaveManager integration', () => {
     await manager.capture(source.engine, 0);
 
     const fresh = makeEngine(scripts);
-    const says: string[] = [];
-    const errors = vi.fn();
-    fresh.engine.eventBus.on('script:say', (payload) =>
-      says.push(payload.text),
-    );
-    fresh.engine.eventBus.on('script:error', errors);
+    const { says, errors } = makeRecorder(fresh.engine);
     await manager.restore(fresh.engine, 0);
 
     fresh.script.update(); // replays "in sub"
@@ -229,12 +231,7 @@ describe('SaveManager integration', () => {
     await manager.capture(source.engine, 0);
 
     const fresh = makeEngine(scripts);
-    const says: string[] = [];
-    const errors = vi.fn();
-    fresh.engine.eventBus.on('script:say', (payload) =>
-      says.push(payload.text),
-    );
-    fresh.engine.eventBus.on('script:error', errors);
+    const { says, errors } = makeRecorder(fresh.engine);
     await manager.restore(fresh.engine, 0);
 
     fresh.script.update(); // replays "in sub"
@@ -247,6 +244,39 @@ describe('SaveManager integration', () => {
 
     expect(errors).not.toHaveBeenCalled();
     expect(says).toEqual(['in sub', 'after call', 'end']);
+  });
+
+  it('should not touch other state when the saved control is invalid', async () => {
+    const parsed = new Parser().parseScript(
+      '@set $x 10\n@if $x > 5\nHero "inside"\n@endif\nHero "after"\n',
+    );
+    const scripts = new Map([['bad-control', parsed]]);
+    const storage = new MemoryStorage();
+    const manager = new SaveManager({ storage });
+
+    const source = makeEngine(scripts);
+    source.script.load('bad-control', parsed);
+    source.script.update(); // x = 10
+    source.script.update(); // @if
+    source.script.update(); // blocks at "inside"
+    await manager.capture(source.engine, 0);
+
+    const raw = JSON.parse(storage.getItem('save_0') as string);
+    raw.gameState.control.ifStack[0].endifPc = 99;
+    storage.setItem('save_0', JSON.stringify(raw));
+
+    const fresh = makeEngine(scripts);
+    fresh.variableStore.set('x', 1);
+
+    await expect(manager.restore(fresh.engine, 0)).rejects.toBeInstanceOf(
+      VNScriptError,
+    );
+    expect(fresh.variableStore.get('x')).toBe(1);
+    expect(fresh.script.getState()).toEqual({
+      currentScript: '',
+      pc: 0,
+      control: { callStack: [], ifStack: [] },
+    });
   });
 
   it('should rebuild the if stack for a legacy save without control', async () => {
@@ -270,12 +300,7 @@ describe('SaveManager integration', () => {
     storage.setItem('save_0', JSON.stringify(raw));
 
     const fresh = makeEngine(scripts);
-    const says: string[] = [];
-    const errors = vi.fn();
-    fresh.engine.eventBus.on('script:say', (payload) =>
-      says.push(payload.text),
-    );
-    fresh.engine.eventBus.on('script:error', errors);
+    const { says, errors } = makeRecorder(fresh.engine);
     await manager.restore(fresh.engine, 0);
 
     fresh.script.update(); // replays "inside"

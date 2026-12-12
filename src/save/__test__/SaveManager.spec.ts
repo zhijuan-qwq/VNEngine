@@ -2,10 +2,12 @@ import type { DialogueEntry, VNEngine } from '@/types/engine';
 import type { StorageProvider } from '../SaveStorage';
 import { SAVE_VERSION, SaveManager, migrate } from '../SaveManager';
 
-const CONTROL = {
-  callStack: [{ returnPc: 9, ifDepth: 1 }],
-  ifStack: [{ hasMatched: true, ifPc: 3, endifPc: 8 }],
-};
+function makeControl() {
+  return {
+    callStack: [{ returnPc: 9, ifDepth: 1 }],
+    ifStack: [{ hasMatched: true, ifPc: 3, endifPc: 8 }],
+  };
+}
 
 function makeStorage(): StorageProvider {
   const map = new Map<string, string>();
@@ -54,7 +56,7 @@ function makeHarness(
     scriptGetState: vi.fn(() => ({
       currentScript: 'chapter1',
       pc: 7,
-      control: CONTROL,
+      control: makeControl(),
     })),
     scriptLoad: vi.fn(),
     scriptGetBlockedCommandType: vi.fn(() => null),
@@ -119,7 +121,7 @@ describe('SaveManager', () => {
       expect(data.gameState).toEqual({
         currentScript: 'chapter1',
         scriptPC: 7,
-        control: CONTROL,
+        control: makeControl(),
         variables: { hp: 10 },
         flags: ['met_hero'],
         bgImage: 'bg_room',
@@ -197,7 +199,7 @@ describe('SaveManager', () => {
       await h.manager.capture(h.engine, 0);
 
       const raw = JSON.parse(h.storage.getItem('save_0') as string);
-      expect(raw.gameState.control).toEqual(CONTROL);
+      expect(raw.gameState.control).toEqual(makeControl());
     });
 
     it.each([-1, 1.5, Number.NaN])(
@@ -244,7 +246,7 @@ describe('SaveManager', () => {
         'chapter1',
         { name: 'chapter1' },
         7,
-        CONTROL,
+        makeControl(),
       );
     });
 
@@ -256,7 +258,7 @@ describe('SaveManager', () => {
       h.parts.scriptGetState.mockReturnValue({
         currentScript: 'other',
         pc: 0,
-        control: CONTROL,
+        control: makeControl(),
       });
 
       await h.manager.restore(h.engine, 0);
@@ -268,7 +270,7 @@ describe('SaveManager', () => {
         savedId,
         { name: 'chapter1' },
         7,
-        CONTROL,
+        makeControl(),
       );
     });
 

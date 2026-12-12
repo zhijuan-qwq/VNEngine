@@ -125,7 +125,11 @@ class SaveManager implements ISaveManager {
     const data = migrate(parsed);
     const gs = data.gameState;
 
-    // 变量先于脚本 load：分支条件按恢复后的变量求值
+    // 先加载并校验脚本/control（load 失败时不改写其它子系统），再应用变量、
+    // 画面与音频；若先恢复这些状态，损坏的 control 会留下半恢复的会话。
+    const script = await engine.resource.loadScript(gs.currentScript);
+    engine.script.load(gs.currentScript, script, gs.scriptPC, gs.control);
+
     engine.variableStore.restore({ variables: gs.variables, flags: gs.flags });
     engine.ui?.history?.restore(gs.history);
     engine.renderer.setState({
@@ -145,9 +149,6 @@ class SaveManager implements ISaveManager {
       engine.eventBus.emit('audio:stop', { type: 'bgm' });
       engine.audio.setState(null);
     }
-
-    const script = await engine.resource.loadScript(gs.currentScript);
-    engine.script.load(gs.currentScript, script, gs.scriptPC, gs.control);
   }
 
   public list(): SaveSlotInfo[] {
