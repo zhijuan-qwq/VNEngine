@@ -3,11 +3,48 @@ import type { VariableStore } from '../script/VariableStore';
 import type { Interpreter } from '../script/Interpreter';
 import type { ExpressionNode } from '../script/ExpressionEvaluator';
 
+export interface LayeredImageAlways {
+  type: 'always';
+  asset: string;
+  line: number;
+}
+
+export interface LayeredImageVariant {
+  name: string;
+  asset: string;
+  line: number;
+}
+
+export interface LayeredImageGroup {
+  type: 'group';
+  name: string;
+  default: string | null;
+  variants: LayeredImageVariant[];
+  line: number;
+}
+
+export type LayeredImageStackItem = LayeredImageAlways | LayeredImageGroup;
+
+export interface LayeredImagePreset {
+  name: string;
+  /** 值保留 'none'，合并到角色状态时归一化为 null */
+  layers: Record<string, string>;
+  line: number;
+}
+
+export interface LayeredImageDecl {
+  id: string;
+  stack: LayeredImageStackItem[];
+  presets: LayeredImagePreset[];
+  line: number;
+}
+
 export interface Script {
   name: string;
   commands: Command[];
   labels: Map<string, number>;
   metadata: Record<string, string>;
+  layeredImages: Map<string, LayeredImageDecl>;
 }
 
 export interface Command {
