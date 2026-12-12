@@ -619,6 +619,7 @@ describe('CharacterRegistry', () => {
           variants: [
             { name: 'open', asset: 'eyes_open', line: 4 },
             { name: 'closed', asset: 'eyes_closed', line: 5 },
+            { name: 'wide', asset: 'eyes_wide', line: 8 },
           ],
         },
         {
@@ -801,6 +802,79 @@ describe('CharacterRegistry', () => {
         'eyes_open',
       ]);
       expect(errors).toHaveLength(1);
+    });
+
+    it('should revert to the last shown variant after consecutive failures', async () => {
+      let rejectClosed!: (error: unknown) => void;
+      let rejectWide!: (error: unknown) => void;
+      const closed = new Promise<Texture>((_, reject) => {
+        rejectClosed = reject;
+      });
+      const wide = new Promise<Texture>((_, reject) => {
+        rejectWide = reject;
+      });
+      const { registry, parent } = makeLayeredRegistry((asset) => {
+        if (asset === 'eyes_closed') return closed;
+        if (asset === 'eyes_wide') return wide;
+        return Promise.resolve(newTexture());
+      });
+      registry.show({ id: 'ch_hero', position: 'center' });
+      await flush();
+
+      registry.changeLayers(
+        'ch_hero',
+        { eyes: 'closed', glasses: null },
+        'none',
+        0,
+      );
+      registry.changeLayers(
+        'ch_hero',
+        { eyes: 'wide', glasses: null },
+        'none',
+        0,
+      );
+      rejectWide(new Error('wide unavailable'));
+      await flush();
+      rejectClosed(new Error('closed unavailable'));
+      await flush();
+
+      expect(registry.getCharacterState('ch_hero')).toMatchObject({
+        layers: { eyes: 'open', glasses: null },
+      });
+      const view = parent.children[0] as Container;
+      expect(slotOf(view, 'eyes')?.children.map((c) => c.label)).toEqual([
+        'eyes_open',
+      ]);
+    });
+
+    it('should tolerate malformed layers in restored state', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { registry, parent } = makeLayeredRegistry();
+
+      registry.setState([
+        {
+          id: 'ch_hero',
+          position: 'center',
+          opacity: 1,
+          spriteId: 'fallback',
+          layers: null as unknown as Record<string, string | null>,
+        },
+        {
+          id: 'other',
+          position: 'center',
+          opacity: 1,
+          layers: null as unknown as Record<string, string | null>,
+        },
+      ]);
+      await flush();
+
+      expect(registry.getCharacterState('ch_hero')).toMatchObject({
+        spriteId: 'fallback',
+      });
+      expect(registry.getCharacterState('other')).toBeNull();
+      expect(parent.children[0]).toBeInstanceOf(Sprite);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
     });
 
     it('should report target layers while a group texture is loading', async () => {

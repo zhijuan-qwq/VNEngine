@@ -85,6 +85,10 @@ function slideFrom(
 
 type LayerState = Record<string, string | null>;
 
+function isLayerState(value: unknown): value is LayerState {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function findGroup(
   decl: LayeredImageDecl,
   name: string,
@@ -183,6 +187,8 @@ interface CharacterEntry {
   decl?: LayeredImageDecl;
   /** 分层角色的完整目标状态（每个组一项） */
   layers?: LayerState;
+  /** 已经成功显示（或正在入场/淡入）的图层；失败回滚以它为准 */
+  committedLayers?: LayerState;
   /** 分层容器的尺寸/落点基准 */
   baseTexture?: Texture | null;
   groupSlots?: Map<string, Container>;
@@ -280,6 +286,7 @@ export class CharacterRegistry {
         decl,
         layers: target,
         baseTexture: null,
+        committedLayers: {},
         groupSlots: new Map(),
         groupTokens: new Map(),
       });
@@ -303,7 +310,6 @@ export class CharacterRegistry {
           void this.swapGroup(
             existing,
             item,
-            previous[item.name] ?? null,
             target[item.name] ?? null,
             payload.transition,
             payload.duration,
@@ -392,7 +398,6 @@ export class CharacterRegistry {
         void this.swapGroup(
           entry,
           item,
-          previous[item.name] ?? null,
           target[item.name] ?? null,
           transition,
           duration,
@@ -435,34 +440,42 @@ export class CharacterRegistry {
     this.clear();
     for (const state of states) {
       if (state.layers !== undefined) {
-        const decl = this.deps.layeredImages.get(state.id);
-        if (!decl) {
-          console.warn(
-            `[renderer] cannot restore layered character "${state.id}": ` +
-              'declaration not registered',
+        if (isLayerState(state.layers)) {
+          const decl = this.deps.layeredImages.get(state.id);
+          if (!decl) {
+            console.warn(
+              `[renderer] cannot restore layered character "${state.id}": ` +
+                'declaration not registered',
+            );
+            continue;
+          }
+          this.entries.set(state.id, {
+            id: state.id,
+            kind: 'layered',
+            view: null,
+            spriteName: '',
+            position: state.position,
+            opacity: state.opacity,
+            decl,
+            layers: this.sanitizeLayers(decl, state.layers),
+            baseTexture: null,
+            committedLayers: {},
+            groupSlots: new Map(),
+            groupTokens: new Map(),
+          });
+          void this.createLayeredEntry(
+            state.id,
+            this.nextToken(state.id),
+            'none',
+            0,
           );
           continue;
         }
-        this.entries.set(state.id, {
-          id: state.id,
-          kind: 'layered',
-          view: null,
-          spriteName: '',
-          position: state.position,
-          opacity: state.opacity,
-          decl,
-          layers: this.sanitizeLayers(decl, state.layers),
-          baseTexture: null,
-          groupSlots: new Map(),
-          groupTokens: new Map(),
-        });
-        void this.createLayeredEntry(
-          state.id,
-          this.nextToken(state.id),
-          'none',
-          0,
+        console.warn(
+          `[renderer] cannot restore layered character "${state.id}": ` +
+            'invalid layers shape in save',
         );
-        continue;
+        if (state.spriteId === undefined) continue;
       }
 
       if (state.spriteId !== undefined) {
@@ -665,6 +678,7 @@ export class CharacterRegistry {
     });
     current.view = view;
     current.baseTexture = base;
+    current.committedLayers = { ...(current.layers ?? {}) };
   }
 
   /**
@@ -674,7 +688,6 @@ export class CharacterRegistry {
   private async swapGroup(
     entry: CharacterEntry,
     group: LayeredImageGroup,
-    previous: string | null,
     variant: string | null,
     transition?: string,
     duration?: number,
@@ -683,7 +696,7 @@ export class CharacterRegistry {
     entry.groupTokens?.set(group.name, token);
     const slot = entry.groupSlots?.get(group.name);
     if (!slot) {
-      this.revertGroup(entry, group, previous, variant, token);
+      this.revertGroup(entry, group, variant, token);
       return;
     }
 
@@ -693,6 +706,7 @@ export class CharacterRegistry {
     const outgoing = [...slot.children] as Sprite[];
 
     if (variant === null) {
+      this.commitGroup(entry, group.name, null);
       if (!fade) {
         for (const sprite of outgoing) this.discardLayerSprite(sprite, slot);
         return;
@@ -711,12 +725,12 @@ export class CharacterRegistry {
             `variant "${variant}".`,
         ),
       );
-      this.revertGroup(entry, group, previous, variant, token);
+      this.revertGroup(entry, group, variant, token);
       return;
     }
     const texture = await this.loadLayerTexture(def.asset);
     if (!texture) {
-      this.revertGroup(entry, group, previous, variant, token);
+      this.revertGroup(entry, group, variant, token);
       return;
     }
     if (
@@ -726,6 +740,7 @@ export class CharacterRegistry {
       return;
     }
 
+    this.commitGroup(entry, group.name, variant);
     const next = new Sprite(texture);
     next.label = def.asset;
     next.alpha = fade ? 0 : 1;
@@ -744,11 +759,22 @@ export class CharacterRegistry {
     });
   }
 
-  /** 仅当该组仍停在这回失败的尝试上时回滚，避免覆盖更新的事件目标 */
+  private commitGroup(
+    entry: CharacterEntry,
+    groupName: string,
+    variant: string | null,
+  ): void {
+    if (!entry.committedLayers) entry.committedLayers = {};
+    entry.committedLayers[groupName] = variant;
+  }
+
+  /**
+   * 仅当该组仍停在这次失败的尝试上时，回滚到最后一次成功显示的变体。
+   * 连续多次切换失败时，回滚目标始终是画面实际状态，而不是上一次的目标。
+   */
   private revertGroup(
     entry: CharacterEntry,
     group: LayeredImageGroup,
-    previous: string | null,
     attempted: string | null,
     token: number,
   ): void {
@@ -757,7 +783,7 @@ export class CharacterRegistry {
     const layers = entry.layers;
     if (!layers) return;
     if ((layers[group.name] ?? null) !== attempted) return;
-    layers[group.name] = previous;
+    layers[group.name] = entry.committedLayers?.[group.name] ?? null;
   }
 
   private fadeOutLayerSprite(
