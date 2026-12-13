@@ -2,6 +2,13 @@ import type { DialogueEntry, VNEngine } from '@/types/engine';
 import type { StorageProvider } from '../SaveStorage';
 import { SAVE_VERSION, SaveManager, migrate } from '../SaveManager';
 
+function makeControl() {
+  return {
+    callStack: [{ returnPc: 9, ifDepth: 1 }],
+    ifStack: [{ hasMatched: true, ifPc: 3, endifPc: 8 }],
+  };
+}
+
 function makeStorage(): StorageProvider {
   const map = new Map<string, string>();
   return {
@@ -18,6 +25,11 @@ interface Parts {
   scriptGetState: ReturnType<typeof vi.fn>;
   scriptLoad: ReturnType<typeof vi.fn>;
   scriptGetBlockedCommandType: ReturnType<typeof vi.fn>;
+  scriptGetLayeredImageScripts: ReturnType<typeof vi.fn>;
+  scriptSnapshotLayeredImages: ReturnType<typeof vi.fn>;
+  scriptResetLayeredImages: ReturnType<typeof vi.fn>;
+  scriptRegisterLayeredImageScript: ReturnType<typeof vi.fn>;
+  scriptRestoreLayeredImages: ReturnType<typeof vi.fn>;
   rendererSetState: ReturnType<typeof vi.fn>;
   audioSetState: ReturnType<typeof vi.fn>;
   variableRestore: ReturnType<typeof vi.fn>;
@@ -46,13 +58,28 @@ function makeHarness(
 
   const parts: Parts = {
     eventBusEmit: vi.fn(),
-    scriptGetState: vi.fn(() => ({ currentScript: 'chapter1', pc: 7 })),
+    scriptGetState: vi.fn(() => ({
+      currentScript: 'chapter1',
+      pc: 7,
+      control: makeControl(),
+    })),
     scriptLoad: vi.fn(),
     scriptGetBlockedCommandType: vi.fn(() => null),
+    scriptGetLayeredImageScripts: vi.fn(() => []),
+    scriptSnapshotLayeredImages: vi.fn(() => ({
+      byId: new Map([['old', { decl: { id: 'old' }, scriptId: 'old' }]]),
+      byScript: new Map([['old', new Map()]]),
+    })),
+    scriptResetLayeredImages: vi.fn(),
+    scriptRegisterLayeredImageScript: vi.fn(),
+    scriptRestoreLayeredImages: vi.fn(),
     rendererSetState: vi.fn(),
     audioSetState: vi.fn(),
     variableRestore: vi.fn(),
-    loadScript: vi.fn(async () => ({ name: 'chapter1' })),
+    loadScript: vi.fn(async (id: string) => ({
+      name: id,
+      layeredImages: new Map(),
+    })),
     historyRestore: vi.fn(),
   };
 
@@ -62,6 +89,11 @@ function makeHarness(
       getState: parts.scriptGetState,
       load: parts.scriptLoad,
       getBlockedCommandType: parts.scriptGetBlockedCommandType,
+      getLayeredImageScripts: parts.scriptGetLayeredImageScripts,
+      snapshotLayeredImages: parts.scriptSnapshotLayeredImages,
+      resetLayeredImages: parts.scriptResetLayeredImages,
+      registerLayeredImageScript: parts.scriptRegisterLayeredImageScript,
+      restoreLayeredImages: parts.scriptRestoreLayeredImages,
     },
     renderer: {
       getState: vi.fn(() => ({ bgImage: 'bg_room', characters: [] })),
@@ -110,10 +142,12 @@ describe('SaveManager', () => {
       expect(data.gameState).toEqual({
         currentScript: 'chapter1',
         scriptPC: 7,
+        control: makeControl(),
         variables: { hp: 10 },
         flags: ['met_hero'],
         bgImage: 'bg_room',
         characters: [],
+        layeredScripts: [],
         bgm: { id: 'bgm_theme', progress: 12 },
         history: [],
         playTime: 0,
@@ -181,6 +215,15 @@ describe('SaveManager', () => {
       expect(JSON.parse(raw as string).version).toBe(SAVE_VERSION);
     });
 
+    it('should persist the control state with the save', async () => {
+      const h = makeHarness();
+
+      await h.manager.capture(h.engine, 0);
+
+      const raw = JSON.parse(h.storage.getItem('save_0') as string);
+      expect(raw.gameState.control).toEqual(makeControl());
+    });
+
     it.each([-1, 1.5, Number.NaN])(
       'should reject an invalid slot %s',
       async (slot) => {
@@ -223,9 +266,98 @@ describe('SaveManager', () => {
       expect(h.parts.loadScript).toHaveBeenCalledWith('chapter1');
       expect(h.parts.scriptLoad).toHaveBeenCalledWith(
         'chapter1',
-        { name: 'chapter1' },
+        { name: 'chapter1', layeredImages: new Map() },
         7,
+        makeControl(),
       );
+    });
+
+    it('should record layered declaration scripts during capture', async () => {
+      const h = makeHarness();
+      h.parts.scriptGetLayeredImageScripts.mockReturnValue([
+        'chapter1',
+        'extra',
+      ]);
+
+      const data = await h.manager.capture(h.engine, 0);
+
+      expect(data.gameState.layeredScripts).toEqual(['chapter1', 'extra']);
+    });
+
+    it('should reset and rebuild the layered registry from the save', async () => {
+      const h = makeHarness();
+      h.parts.scriptGetLayeredImageScripts.mockReturnValue([
+        'chapter1',
+        'extra',
+      ]);
+      await h.manager.capture(h.engine, 0);
+      h.parts.scriptResetLayeredImages.mockClear();
+      h.parts.loadScript.mockClear();
+      h.parts.scriptRegisterLayeredImageScript.mockClear();
+
+      await h.manager.restore(h.engine, 0);
+
+      expect(h.parts.scriptSnapshotLayeredImages).toHaveBeenCalled();
+      expect(h.parts.scriptResetLayeredImages).toHaveBeenCalledTimes(1);
+      expect(
+        h.parts.scriptResetLayeredImages.mock.invocationCallOrder[0],
+      ).toBeLessThan(h.parts.loadScript.mock.invocationCallOrder[0]);
+      // 当前脚本由 script.load 注册；只额外注册其它声明脚本
+      expect(h.parts.scriptRegisterLayeredImageScript).toHaveBeenCalledTimes(1);
+      expect(h.parts.scriptRegisterLayeredImageScript).toHaveBeenCalledWith(
+        'extra',
+        expect.objectContaining({ name: 'extra' }),
+      );
+      expect(h.parts.scriptRestoreLayeredImages).not.toHaveBeenCalled();
+    });
+
+    it('should switch the interpreter only after layered scripts load', async () => {
+      const h = makeHarness();
+      h.parts.scriptGetLayeredImageScripts.mockReturnValue([
+        'chapter1',
+        'extra',
+      ]);
+      await h.manager.capture(h.engine, 0);
+      h.parts.scriptLoad.mockClear();
+      h.parts.loadScript.mockImplementation(async (id: string) => {
+        if (id === 'extra') throw new Error('missing extra script');
+        return { name: id, layeredImages: new Map() };
+      });
+
+      await expect(h.manager.restore(h.engine, 0)).rejects.toThrow(
+        'missing extra script',
+      );
+
+      expect(h.parts.scriptLoad).not.toHaveBeenCalled();
+      expect(h.parts.scriptRestoreLayeredImages).toHaveBeenCalled();
+    });
+
+    it('should roll the layered registry back when restore fails', async () => {
+      const h = makeHarness();
+      await h.manager.capture(h.engine, 0);
+      h.parts.loadScript.mockRejectedValue(new Error('missing script'));
+
+      await expect(h.manager.restore(h.engine, 0)).rejects.toThrow(
+        'missing script',
+      );
+
+      expect(h.parts.scriptResetLayeredImages).toHaveBeenCalledTimes(1);
+      expect(h.parts.scriptRestoreLayeredImages).toHaveBeenCalledWith(
+        expect.objectContaining({ byId: expect.any(Map) }),
+      );
+    });
+
+    it('should restore old saves without layeredScripts', async () => {
+      const h = makeHarness();
+      await h.manager.capture(h.engine, 0);
+      const raw = JSON.parse(h.storage.getItem('save_0') as string) as {
+        gameState: { layeredScripts?: string[] };
+      };
+      delete raw.gameState.layeredScripts;
+      h.storage.setItem('save_0', JSON.stringify(raw));
+
+      await expect(h.manager.restore(h.engine, 0)).resolves.toBeUndefined();
+      expect(h.parts.scriptRegisterLayeredImageScript).not.toHaveBeenCalled();
     });
 
     it('should reload the script by the id stored during capture', async () => {
@@ -233,7 +365,11 @@ describe('SaveManager', () => {
       const data = await h.manager.capture(h.engine, 0);
 
       // The engine has since moved on; restore must use the saved id.
-      h.parts.scriptGetState.mockReturnValue({ currentScript: 'other', pc: 0 });
+      h.parts.scriptGetState.mockReturnValue({
+        currentScript: 'other',
+        pc: 0,
+        control: makeControl(),
+      });
 
       await h.manager.restore(h.engine, 0);
 
@@ -242,8 +378,9 @@ describe('SaveManager', () => {
       expect(h.parts.loadScript).toHaveBeenCalledWith(savedId);
       expect(h.parts.scriptLoad).toHaveBeenCalledWith(
         savedId,
-        { name: 'chapter1' },
+        { name: 'chapter1', layeredImages: new Map() },
         7,
+        makeControl(),
       );
     });
 
@@ -284,6 +421,24 @@ describe('SaveManager', () => {
       await h.manager.restore(h.engine, 0);
 
       expect(h.parts.historyRestore).toHaveBeenCalledWith(entries);
+    });
+
+    it('should pass no control state for a legacy save', async () => {
+      const h = makeHarness();
+      await h.manager.capture(h.engine, 0);
+      const raw = JSON.parse(h.storage.getItem('save_0') as string);
+      delete raw.gameState.control;
+      raw.version = 1;
+      h.storage.setItem('save_0', JSON.stringify(raw));
+
+      await h.manager.restore(h.engine, 0);
+
+      expect(h.parts.scriptLoad).toHaveBeenCalledWith(
+        'chapter1',
+        { name: 'chapter1', layeredImages: new Map() },
+        7,
+        undefined,
+      );
     });
 
     it('should reject an empty slot', async () => {
@@ -384,6 +539,12 @@ describe('SaveManager', () => {
 describe('migrate', () => {
   it('should accept a current-version payload unchanged', () => {
     const raw = { version: SAVE_VERSION, gameState: {} };
+
+    expect(migrate(raw)).toBe(raw);
+  });
+
+  it('should accept a legacy v1 payload unchanged', () => {
+    const raw = { version: 1, gameState: {} };
 
     expect(migrate(raw)).toBe(raw);
   });

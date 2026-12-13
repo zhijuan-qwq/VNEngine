@@ -5,6 +5,8 @@ import type { EngineEvents } from '@/types/events';
 import { LAYER_Z_INDEX } from '../LayerStack';
 import Renderer, { type RendererOptions } from '../Renderer';
 import type { TextureProvider } from '../spriteResolver';
+import LayeredImageRegistry from '@/script/LayeredImageRegistry';
+import type { LayeredImageDecl } from '@/types/script';
 
 const SIZE = { width: 800, height: 600 };
 
@@ -315,6 +317,113 @@ describe('Renderer', () => {
 
       expect(layer('chara').children).toHaveLength(0);
       expect(errors).toHaveLength(1);
+    });
+  });
+
+  describe('layered characters', () => {
+    const DECL: LayeredImageDecl = {
+      id: 'layered',
+      line: 1,
+      stack: [
+        { type: 'always', asset: 'body', line: 2 },
+        {
+          type: 'group',
+          name: 'eyes',
+          default: 'open',
+          line: 3,
+          variants: [
+            { name: 'open', asset: 'eyes_open', line: 4 },
+            { name: 'closed', asset: 'eyes_closed', line: 5 },
+          ],
+        },
+      ],
+      presets: [],
+    };
+
+    function createLayeredRenderer() {
+      const layeredImages = new LayeredImageRegistry();
+      layeredImages.registerScript('test', new Map([['layered', DECL]]));
+      return { ...createRenderer({ layeredImages }), layeredImages };
+    }
+
+    it('should route character events to a layered container', async () => {
+      const { bus, renderer, layer, errors } = createLayeredRenderer();
+
+      bus.emit('character:show', {
+        id: 'layered',
+        position: 'center',
+        layers: { eyes: 'open' },
+      });
+      expect(renderer.getCharacterState('layered')).toMatchObject({
+        layers: { eyes: 'open' },
+      });
+
+      bus.emit('character:sprite', {
+        id: 'layered',
+        layers: { eyes: 'closed' },
+        transition: 'none',
+        duration: 0,
+      });
+      expect(renderer.getCharacterState('layered')).toMatchObject({
+        layers: { eyes: 'closed' },
+      });
+
+      await flush();
+      expect(layer('chara').children[0]).toBeInstanceOf(Container);
+      expect(layer('chara').children[0]).not.toBeInstanceOf(Sprite);
+      expect(errors).toHaveLength(0);
+    });
+
+    it('should report a layered sprite event without layers', async () => {
+      const { bus, renderer, errors } = createLayeredRenderer();
+
+      bus.emit('character:show', {
+        id: 'layered',
+        position: 'center',
+        layers: { eyes: 'open' },
+      });
+      await flush();
+
+      bus.emit('character:sprite', { id: 'layered', sprite: 'ignored' });
+
+      expect(errors).toHaveLength(1);
+      expect(renderer.getCharacterState('layered')).toMatchObject({
+        layers: { eyes: 'open' },
+      });
+    });
+
+    it('should handle a sprite event immediately after show', async () => {
+      const { bus, renderer, errors } = createLayeredRenderer();
+
+      bus.emit('character:show', {
+        id: 'layered',
+        position: 'center',
+        layers: { eyes: 'open' },
+      });
+      bus.emit('character:sprite', {
+        id: 'layered',
+        layers: { eyes: 'closed' },
+        transition: 'fade',
+        duration: 200,
+      });
+
+      expect(renderer.getCharacterState('layered')).toMatchObject({
+        layers: { eyes: 'closed' },
+      });
+      await flush();
+      expect(errors).toHaveLength(0);
+    });
+
+    it('should keep normal sprite routing unchanged', async () => {
+      const { bus, renderer, layer } = createRenderer();
+
+      bus.emit('character:show', { id: 'hero', position: 'left' });
+      await flush();
+
+      expect(layer('chara').children[0]).toBeInstanceOf(Sprite);
+      expect(renderer.getCharacterState('hero')).toMatchObject({
+        spriteId: 'default',
+      });
     });
   });
 

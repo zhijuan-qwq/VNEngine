@@ -6,6 +6,7 @@ import {
   TRANSITION,
   asPosition,
   durationMs,
+  isTransitionName,
   matchArgs,
 } from '../schema';
 import type { CommandSchema } from '../schema';
@@ -73,5 +74,34 @@ describe('command schema', () => {
     expect(asPosition({ x: 1, y: 2 })).toEqual({ x: 1, y: 2 });
     expect(asPosition('middle')).toBe('center');
     expect(asPosition(undefined)).toBe('center');
+  });
+
+  it('should allow undeclared options only when requested', () => {
+    const matched = matchArgs(
+      'show',
+      { '0': 'ch_hero', foo: 1, volume: 0.5 },
+      SHOW_SCHEMA,
+      { allowExtraOptions: true },
+    );
+    expect(matched.options).toEqual({ volume: 0.5 });
+    expect(matched.extra).toEqual({ foo: 1 });
+  });
+
+  it('should validate declared options while allowing extras', () => {
+    expect(() =>
+      matchArgs(
+        'show',
+        { '0': 'ch_hero', volume: '0.5', foo: 1 },
+        SHOW_SCHEMA,
+        { allowExtraOptions: true },
+      ),
+    ).toThrow('@show: parameter "volume" expects a number');
+  });
+
+  it('should recognize transition names', () => {
+    for (const name of ['fade', 'slide', 'slideL', 'slideR', 'zoom', 'none']) {
+      expect(isTransitionName(name)).toBe(true);
+    }
+    expect(isTransitionName('wipe')).toBe(false);
   });
 });

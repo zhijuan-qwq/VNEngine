@@ -1,10 +1,11 @@
 import EventBus from '@/core/EventBus';
 import type { EngineEvents } from '@/types/events';
-import type { DialogueEntry, VNEngine } from '@/types/engine';
+import type { CharacterState, DialogueEntry, VNEngine } from '@/types/engine';
 import type { Script } from '@/types/script';
 import VariableStore from '@/script/VariableStore';
 import ScriptEngine from '@/script/ScriptEngine';
 import Parser from '@/script/Parser';
+import { VNScriptError } from '@/script/errors';
 import { SaveManager } from '../SaveManager';
 import type { StorageProvider } from '../SaveStorage';
 
@@ -28,14 +29,17 @@ interface Harness {
   engine: VNEngine;
   script: ScriptEngine;
   variableStore: VariableStore;
+  rendererSetState: ReturnType<typeof vi.fn>;
 }
 
 function makeEngine(
   scripts: Map<string, Script>,
   history: DialogueEntry[] = [],
+  characters: CharacterState[] = [],
 ): Harness {
   const bus = new EventBus<EngineEvents>();
   const variableStore = new VariableStore();
+  const rendererSetState = vi.fn();
   const engine = {
     eventBus: bus,
     variableStore,
@@ -49,8 +53,9 @@ function makeEngine(
       },
     },
     renderer: {
-      getState: () => ({ bgImage: null, characters: [] }),
-      setState: () => {},
+      getState: () => ({ bgImage: null, characters }),
+      setState: rendererSetState,
+      getCharacterState: () => null,
     },
     audio: { getState: () => null, setState: () => {} },
     ui: {
@@ -65,7 +70,18 @@ function makeEngine(
   } as unknown as VNEngine;
   const script = new ScriptEngine(engine, variableStore);
   (engine as unknown as { script: ScriptEngine }).script = script;
-  return { engine, script, variableStore };
+  return { engine, script, variableStore, rendererSetState };
+}
+
+function makeRecorder(engine: VNEngine): {
+  says: string[];
+  errors: ReturnType<typeof vi.fn>;
+} {
+  const says: string[] = [];
+  const errors = vi.fn();
+  engine.eventBus.on('script:say', (payload) => says.push(payload.text));
+  engine.eventBus.on('script:error', errors);
+  return { says, errors };
 }
 
 describe('SaveManager integration', () => {
@@ -85,6 +101,7 @@ describe('SaveManager integration', () => {
     expect(source.script.getState()).toEqual({
       currentScript: 'chapter1',
       pc: 2,
+      control: { callStack: [], ifStack: [] },
     });
 
     await manager.capture(source.engine, 0);
@@ -96,6 +113,7 @@ describe('SaveManager integration', () => {
     expect(fresh.script.getState()).toEqual({
       currentScript: 'chapter1',
       pc: 2,
+      control: { callStack: [], ifStack: [] },
     });
     expect(fresh.variableStore.get('a')).toBe(1);
     expect(fresh.variableStore.get('b')).toBe(2);
@@ -136,6 +154,219 @@ describe('SaveManager integration', () => {
       text: '你好',
       mode: 'adv',
     });
+  });
+
+  it('should continue at the end of an @if block after restore', async () => {
+    const parsed = new Parser().parseScript(
+      '@set $x 10\n@if $x > 5\nHero "inside"\n@endif\nHero "after"\n',
+    );
+    const scripts = new Map([['if-save', parsed]]);
+    const manager = new SaveManager({ storage: new MemoryStorage() });
+
+    const source = makeEngine(scripts);
+    source.script.load('if-save', parsed);
+    source.script.update(); // x = 10
+    source.script.update(); // @if
+    source.script.update(); // blocks at "inside"
+    expect(source.script.getState().pc).toBe(2);
+
+    await manager.capture(source.engine, 0);
+
+    const fresh = makeEngine(scripts);
+    const { says, errors } = makeRecorder(fresh.engine);
+    await manager.restore(fresh.engine, 0);
+
+    fresh.script.update(); // replays "inside"
+    fresh.engine.eventBus.emit('input:click', { x: 0, y: 0 });
+    fresh.script.update(); // @endif
+    fresh.script.update(); // "after"
+
+    expect(errors).not.toHaveBeenCalled();
+    expect(says).toEqual(['inside', 'after']);
+  });
+
+  it('should return from an @call after restore', async () => {
+    const parsed = new Parser().parseScript(
+      '@jump main\n@label sub\nHero "in sub"\n@return\n' +
+        '@label main\n@call sub\nHero "after"\n@end\n',
+    );
+    const scripts = new Map([['call-save', parsed]]);
+    const manager = new SaveManager({ storage: new MemoryStorage() });
+
+    const source = makeEngine(scripts);
+    source.script.load('call-save', parsed);
+    source.script.update(); // @jump main
+    source.script.update(); // @label main
+    source.script.update(); // @call sub
+    source.script.update(); // @label sub
+    source.script.update(); // blocks at "in sub"
+
+    await manager.capture(source.engine, 0);
+
+    const fresh = makeEngine(scripts);
+    const { says, errors } = makeRecorder(fresh.engine);
+    await manager.restore(fresh.engine, 0);
+
+    fresh.script.update(); // replays "in sub"
+    fresh.engine.eventBus.emit('input:click', { x: 0, y: 0 });
+    fresh.script.update(); // @return
+    fresh.script.update(); // "after"
+
+    expect(errors).not.toHaveBeenCalled();
+    expect(says).toEqual(['in sub', 'after']);
+  });
+
+  it('should restore both an @if block and an active @call', async () => {
+    const parsed = new Parser().parseScript(
+      '@set $x 10\n@if $x > 5\n@call sub\nHero "after call"\n@endif\n' +
+        'Hero "end"\n@label sub\nHero "in sub"\n@return\n',
+    );
+    const scripts = new Map([['nested-save', parsed]]);
+    const manager = new SaveManager({ storage: new MemoryStorage() });
+
+    const source = makeEngine(scripts);
+    source.script.load('nested-save', parsed);
+    source.script.update(); // x = 10
+    source.script.update(); // @if
+    source.script.update(); // @call sub
+    source.script.update(); // @label sub
+    source.script.update(); // blocks at "in sub"
+
+    await manager.capture(source.engine, 0);
+
+    const fresh = makeEngine(scripts);
+    const { says, errors } = makeRecorder(fresh.engine);
+    await manager.restore(fresh.engine, 0);
+
+    fresh.script.update(); // replays "in sub"
+    fresh.engine.eventBus.emit('input:click', { x: 0, y: 0 });
+    fresh.script.update(); // @return
+    fresh.script.update(); // blocks at "after call"
+    fresh.engine.eventBus.emit('input:click', { x: 0, y: 0 });
+    fresh.script.update(); // @endif
+    fresh.script.update(); // "end"
+
+    expect(errors).not.toHaveBeenCalled();
+    expect(says).toEqual(['in sub', 'after call', 'end']);
+  });
+
+  it('should not touch other state when the saved control is invalid', async () => {
+    const parsed = new Parser().parseScript(
+      '@set $x 10\n@if $x > 5\nHero "inside"\n@endif\nHero "after"\n',
+    );
+    const scripts = new Map([['bad-control', parsed]]);
+    const storage = new MemoryStorage();
+    const manager = new SaveManager({ storage });
+
+    const source = makeEngine(scripts);
+    source.script.load('bad-control', parsed);
+    source.script.update(); // x = 10
+    source.script.update(); // @if
+    source.script.update(); // blocks at "inside"
+    await manager.capture(source.engine, 0);
+
+    const raw = JSON.parse(storage.getItem('save_0') as string);
+    raw.gameState.control.ifStack[0].endifPc = 99;
+    storage.setItem('save_0', JSON.stringify(raw));
+
+    const fresh = makeEngine(scripts);
+    fresh.variableStore.set('x', 1);
+
+    await expect(manager.restore(fresh.engine, 0)).rejects.toBeInstanceOf(
+      VNScriptError,
+    );
+    expect(fresh.variableStore.get('x')).toBe(1);
+    expect(fresh.script.getState()).toEqual({
+      currentScript: '',
+      pc: 0,
+      control: { callStack: [], ifStack: [] },
+    });
+  });
+
+  it('should rebuild the if stack for a legacy save without control', async () => {
+    const parsed = new Parser().parseScript(
+      '@set $x 10\n@if $x > 5\nHero "inside"\n@endif\nHero "after"\n',
+    );
+    const scripts = new Map([['legacy-save', parsed]]);
+    const storage = new MemoryStorage();
+    const manager = new SaveManager({ storage });
+
+    const source = makeEngine(scripts);
+    source.script.load('legacy-save', parsed);
+    source.script.update(); // x = 10
+    source.script.update(); // @if
+    source.script.update(); // blocks at "inside"
+
+    await manager.capture(source.engine, 0);
+    const raw = JSON.parse(storage.getItem('save_0') as string);
+    delete raw.gameState.control;
+    raw.version = 1;
+    storage.setItem('save_0', JSON.stringify(raw));
+
+    const fresh = makeEngine(scripts);
+    const { says, errors } = makeRecorder(fresh.engine);
+    await manager.restore(fresh.engine, 0);
+
+    fresh.script.update(); // replays "inside"
+    fresh.engine.eventBus.emit('input:click', { x: 0, y: 0 });
+    fresh.script.update(); // @endif
+    fresh.script.update(); // "after"
+
+    expect(errors).not.toHaveBeenCalled();
+    expect(says).toEqual(['inside', 'after']);
+  });
+
+  it('should restore layered declarations from auxiliary scripts', async () => {
+    const current = new Parser().parseScript('@set $a 1\n');
+    const declarer = new Parser().parseScript(
+      '@layeredImage ch_hero\n  always body\n@endlayeredImage\n',
+    );
+    const scripts = new Map([
+      ['chapter1', current],
+      ['decl', declarer],
+    ]);
+    const storage = new MemoryStorage();
+    const manager = new SaveManager({ storage });
+    const layers: Record<string, string | null> = { eyes: 'open' };
+
+    const source = makeEngine(
+      scripts,
+      [],
+      [{ id: 'ch_hero', position: 'center', opacity: 1, layers }],
+    );
+    source.script.load('chapter1', current);
+    source.script.registerLayeredImageScript('decl', declarer);
+    await manager.capture(source.engine, 0);
+
+    const fresh = makeEngine(scripts);
+    await manager.restore(fresh.engine, 0);
+
+    expect(fresh.script.getLayeredImage('ch_hero')).not.toBeNull();
+    expect(fresh.rendererSetState).toHaveBeenCalledWith({
+      bgImage: null,
+      characters: [{ id: 'ch_hero', position: 'center', opacity: 1, layers }],
+    });
+  });
+
+  it('should not switch scripts when an auxiliary layered script is missing', async () => {
+    const current = new Parser().parseScript('@set $a 1\n');
+    const scripts = new Map([['chapter1', current]]);
+    const storage = new MemoryStorage();
+    const manager = new SaveManager({ storage });
+
+    const source = makeEngine(scripts);
+    source.script.load('chapter1', current);
+    await manager.capture(source.engine, 0);
+
+    const raw = JSON.parse(storage.getItem('save_0') as string);
+    raw.gameState.layeredScripts = ['missing'];
+    storage.setItem('save_0', JSON.stringify(raw));
+
+    const fresh = makeEngine(scripts);
+    await expect(manager.restore(fresh.engine, 0)).rejects.toThrow(
+      'not found in manifest',
+    );
+    expect(fresh.script.getState().currentScript).toBe('');
   });
 
   it('should reject an empty slot', async () => {

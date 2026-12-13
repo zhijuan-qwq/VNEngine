@@ -1,4 +1,5 @@
 import type { CharacterState, VNEngine } from './engine';
+import type { ControlState } from './script';
 
 export interface SaveData {
   version: number;
@@ -11,10 +12,14 @@ export interface SaveData {
 export interface GameStateSnapshot {
   currentScript: string;
   scriptPC: number;
+  /** 分支/调用栈；旧存档缺省，读档时按 pc 重建 ifStack */
+  control?: ControlState;
   variables: Record<string, unknown>;
   flags: string[];
   bgImage: string | null;
   characters: CharacterState[];
+  /** 当前提供分层声明的脚本 id；读档时静默重注册这些脚本的声明 */
+  layeredScripts?: string[];
   bgm: { id: string; progress: number } | null;
   history: DialogueEntrySnapshot[];
   playTime: number; // 累计游玩时间（毫秒）

@@ -5,7 +5,7 @@ import type {
   ProgressCallback,
   ProgressInfo,
 } from '@/types/resource';
-import type { Script } from '@/types/script';
+import type { LayeredImageDecl, Script } from '@/types/script';
 import type { EngineEvents } from '@/types/events';
 import { Assets, type Texture } from 'pixi.js';
 import AssetLoader from './AssetLoader';
@@ -81,8 +81,82 @@ class ResourceManager implements IResourceManager {
     }
     const source = await this.loader.loadScript(url);
     const script: Script = new Parser().parseScript(source);
+    await this.preloadLayeredImages(script);
     this.cache.script.set(id, script);
     return script;
+  }
+
+  /** 声明的全部图层资源，按 stack 顺序去重 */
+  private collectLayeredAssets(decl: LayeredImageDecl): string[] {
+    const seen = new Set<string>();
+    const assets: string[] = [];
+    const add = (asset: string): void => {
+      if (seen.has(asset)) return;
+      seen.add(asset);
+      assets.push(asset);
+    };
+    for (const item of decl.stack) {
+      if (item.type === 'always') {
+        add(item.asset);
+        continue;
+      }
+      for (const variant of item.variants) add(variant.asset);
+    }
+    return assets;
+  }
+
+  /**
+   * 加载脚本后预加载所有分层图层，避免第一次切换时闪一下；
+   * 资源 id 不存在在这一步带声明行号报错。尺寸不一致只警告。
+   */
+  private async preloadLayeredImages(script: Script): Promise<void> {
+    const all = new Set<string>();
+    for (const decl of script.layeredImages.values()) {
+      if (
+        this.manifest.images[decl.id] ||
+        this.manifest.spritesheets[decl.id]
+      ) {
+        throw new Error(
+          `Layered image "${decl.id}" at line ${decl.line} conflicts with ` +
+            'an existing character resource id.',
+        );
+      }
+      for (const asset of this.collectLayeredAssets(decl)) {
+        if (!this.manifest.images[asset]) {
+          throw new Error(
+            `@layeredImage "${decl.id}" at line ${decl.line} references ` +
+              `unknown image asset "${asset}".`,
+          );
+        }
+        all.add(asset);
+      }
+    }
+
+    const textures = new Map<string, Texture>();
+    await Promise.all(
+      [...all].map(async (asset) => {
+        textures.set(asset, await this.loadImage(asset));
+      }),
+    );
+
+    for (const decl of script.layeredImages.values()) {
+      const assets = this.collectLayeredAssets(decl);
+      const base = textures.get(assets[0] ?? '');
+      if (!base) continue;
+      for (const asset of assets.slice(1)) {
+        const texture = textures.get(asset);
+        if (
+          texture &&
+          (texture.width !== base.width || texture.height !== base.height)
+        ) {
+          console.warn(
+            `[resource] layered image "${decl.id}" layer "${asset}" is ` +
+              `${texture.width}x${texture.height}, expected ` +
+              `${base.width}x${base.height}.`,
+          );
+        }
+      }
+    }
   }
   public async loadGroup(
     group: string,

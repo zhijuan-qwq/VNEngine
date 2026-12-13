@@ -75,9 +75,12 @@ export interface GameState {
 
 export interface CharacterState {
   id: string;
-  spriteId: string;
+  /** 普通立绘必填；分层角色省略 */
+  spriteId?: string;
   position: Position;
   opacity: number;
+  /** 仅分层角色；每个组一项，null 表示该组不显示 */
+  layers?: Record<string, string | null>;
 }
 
 export interface DialogueEntry {
@@ -140,6 +143,8 @@ export interface IRenderer {
   update(dt: number): void;
   getState(): RendererState;
   setState(state: RendererState): void;
+  /** 单个角色的当前状态；未显示时为 null */
+  getCharacterState(id: string): CharacterState | null;
   /** 画布尺寸变化时由 Game 调用，内部转发给 ScaleManager（见架构文档 §4.8） */
   resize(size: { width: number; height: number }): void;
   /** 屏幕空间 UI 层（不随场景缩放），供 §8 的 UI 子系统挂载 */

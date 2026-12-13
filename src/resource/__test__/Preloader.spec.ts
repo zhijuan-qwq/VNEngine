@@ -10,6 +10,7 @@ const fakeScript: Script = {
   commands: [],
   labels: new Map(),
   metadata: {},
+  layeredImages: new Map(),
 };
 
 function makeManifest(

@@ -11,6 +11,8 @@ import CharacterRegistry, {
 } from '../CharacterRegistry';
 import { DEFAULT_TRANSITION_DURATION } from '../transitions';
 import TweenEngine from '../tween';
+import LayeredImageRegistry from '@/script/LayeredImageRegistry';
+import type { LayeredImageDecl } from '@/types/script';
 
 const SIZE = { width: 800, height: 600 };
 // 关键字位置的立绘落点 y：顶部留头位 + 显示高度（= 高 × SCALE_RATIO，下半身出画）
@@ -36,21 +38,36 @@ const flush = (): Promise<void> =>
 
 function makeRegistry(
   resolve?: (id: string, sprite: string) => Promise<Texture>,
+  resolveImage?: (asset: string) => Promise<Texture>,
 ) {
   const parent = new Container();
   const tweens = new TweenEngine();
   const errors: unknown[] = [];
+  const layeredImages = new LayeredImageRegistry();
   const resolveTexture = vi.fn<
     (id: string, sprite: string) => Promise<Texture>
   >(resolve ?? (() => Promise.resolve(newTexture())));
+  const resolveImageMock = vi.fn<(asset: string) => Promise<Texture>>(
+    resolveImage ?? (() => Promise.resolve(newTexture())),
+  );
   const registry = new CharacterRegistry({
     parent,
     tweens,
     size: SIZE,
     resolveTexture,
+    resolveImage: resolveImageMock,
+    layeredImages,
     onError: (error) => errors.push(error),
   });
-  return { registry, parent, tweens, resolveTexture, errors };
+  return {
+    registry,
+    parent,
+    tweens,
+    resolveTexture,
+    resolveImage: resolveImageMock,
+    layeredImages,
+    errors,
+  };
 }
 
 function firstSprite(parent: Container): Sprite {
@@ -585,6 +602,341 @@ describe('CharacterRegistry', () => {
       await flush();
 
       expect(parent.children).toHaveLength(0);
+    });
+  });
+
+  describe('layered characters', () => {
+    const DECL: LayeredImageDecl = {
+      id: 'ch_hero',
+      line: 1,
+      stack: [
+        { type: 'always', asset: 'body', line: 2 },
+        {
+          type: 'group',
+          name: 'eyes',
+          default: 'open',
+          line: 3,
+          variants: [
+            { name: 'open', asset: 'eyes_open', line: 4 },
+            { name: 'closed', asset: 'eyes_closed', line: 5 },
+            { name: 'wide', asset: 'eyes_wide', line: 8 },
+          ],
+        },
+        {
+          type: 'group',
+          name: 'glasses',
+          default: null,
+          line: 6,
+          variants: [{ name: 'on', asset: 'glasses', line: 7 }],
+        },
+      ],
+      presets: [],
+    };
+
+    function makeLayeredRegistry(
+      resolveImage?: (asset: string) => Promise<Texture>,
+    ) {
+      const env = makeRegistry(undefined, resolveImage);
+      env.layeredImages.registerScript('test', new Map([['ch_hero', DECL]]));
+      return env;
+    }
+
+    function slotOf(view: Container, group: string): Container | undefined {
+      return view.children.find((child) => child.label === `group:${group}`) as
+        Container | undefined;
+    }
+
+    it('should register target layers synchronously before textures load', () => {
+      const load = deferred<Texture>();
+      const { registry } = makeLayeredRegistry(() => load.promise);
+
+      registry.show({ id: 'ch_hero', position: 'center' });
+      expect(registry.getCharacterState('ch_hero')).toMatchObject({
+        layers: { eyes: 'open', glasses: null },
+      });
+      expect(registry.getCharacterState('ch_hero')).not.toHaveProperty(
+        'spriteId',
+      );
+    });
+
+    it('should build one sortable container with stack-ordered slots', async () => {
+      const { registry, parent } = makeLayeredRegistry();
+
+      registry.show({
+        id: 'ch_hero',
+        position: 'center',
+        layers: { eyes: 'open', glasses: 'on' },
+      });
+      await flush();
+
+      const view = parent.children[0] as Container;
+      expect(view).toBeInstanceOf(Container);
+      expect(view).not.toBeInstanceOf(Sprite);
+      expect(view.sortableChildren).toBe(true);
+      expect(view.children.map((child) => child.label)).toEqual([
+        'body',
+        'group:eyes',
+        'group:glasses',
+      ]);
+      expect(view.children.map((child) => child.zIndex)).toEqual([0, 1, 2]);
+      expect(slotOf(view, 'eyes')?.children[0]?.label).toBe('eyes_open');
+      expect(slotOf(view, 'glasses')?.children[0]?.label).toBe('glasses');
+    });
+
+    it('should only resolve and replace the changed group', async () => {
+      const { registry, parent, resolveImage } = makeLayeredRegistry();
+      registry.show({ id: 'ch_hero', position: 'center' });
+      await flush();
+      const callsBefore = resolveImage.mock.calls.length;
+
+      registry.changeLayers(
+        'ch_hero',
+        { eyes: 'closed', glasses: null },
+        'none',
+        0,
+      );
+      await flush();
+
+      expect(resolveImage).toHaveBeenCalledWith('eyes_closed');
+      expect(resolveImage.mock.calls.length).toBe(callsBefore + 1);
+      const view = parent.children[0] as Container;
+      expect(slotOf(view, 'eyes')?.children.map((c) => c.label)).toEqual([
+        'eyes_closed',
+      ]);
+    });
+
+    it('should crossfade group sprites and keep only the new one', async () => {
+      const { registry, parent, tweens } = makeLayeredRegistry();
+      registry.show({ id: 'ch_hero', position: 'center' });
+      await flush();
+
+      registry.changeLayers(
+        'ch_hero',
+        { eyes: 'closed', glasses: null },
+        'fade',
+        200,
+      );
+      await flush();
+      const slot = slotOf(parent.children[0] as Container, 'eyes');
+      expect(slot?.children).toHaveLength(2);
+
+      tweens.update(0.3);
+      expect(slot?.children).toHaveLength(1);
+      expect(slot?.children[0].label).toBe('eyes_closed');
+    });
+
+    it('should remove a group immediately with none', async () => {
+      const { registry, parent } = makeLayeredRegistry();
+      registry.show({
+        id: 'ch_hero',
+        position: 'center',
+        layers: { eyes: 'open', glasses: 'on' },
+      });
+      await flush();
+
+      registry.changeLayers(
+        'ch_hero',
+        { eyes: 'open', glasses: null },
+        'none',
+        0,
+      );
+      await flush();
+
+      const slot = slotOf(parent.children[0] as Container, 'glasses');
+      expect(slot?.children).toHaveLength(0);
+    });
+
+    it('should forget a character immediately on hide, even while leaving', async () => {
+      const { registry, parent, tweens } = makeLayeredRegistry();
+      registry.show({ id: 'ch_hero', position: 'center' });
+      await flush();
+
+      registry.hide('ch_hero', 'fade', 300);
+      expect(registry.getCharacterState('ch_hero')).toBeNull();
+      expect(parent.children).toHaveLength(1);
+
+      tweens.update(0.5);
+      expect(parent.children).toHaveLength(0);
+    });
+
+    it('should keep rendering after the registry is cleared', async () => {
+      const { registry, parent, layeredImages } = makeLayeredRegistry();
+      registry.show({ id: 'ch_hero', position: 'center' });
+      await flush();
+
+      layeredImages.clear();
+      registry.changeLayers(
+        'ch_hero',
+        { eyes: 'closed', glasses: null },
+        'none',
+        0,
+      );
+      await flush();
+
+      const view = parent.children[0] as Container;
+      expect(slotOf(view, 'eyes')?.children[0]?.label).toBe('eyes_closed');
+    });
+
+    it('should roll back group state when its texture fails to load', async () => {
+      const { registry, parent, errors } = makeLayeredRegistry((asset) =>
+        asset === 'eyes_closed'
+          ? Promise.reject(new Error('texture unavailable'))
+          : Promise.resolve(newTexture()),
+      );
+      registry.show({ id: 'ch_hero', position: 'center' });
+      await flush();
+
+      registry.changeLayers(
+        'ch_hero',
+        { eyes: 'closed', glasses: null },
+        'none',
+        0,
+      );
+      await flush();
+
+      expect(registry.getCharacterState('ch_hero')).toMatchObject({
+        layers: { eyes: 'open', glasses: null },
+      });
+      const view = parent.children[0] as Container;
+      expect(slotOf(view, 'eyes')?.children.map((c) => c.label)).toEqual([
+        'eyes_open',
+      ]);
+      expect(errors).toHaveLength(1);
+    });
+
+    it('should revert to the last shown variant after consecutive failures', async () => {
+      let rejectClosed!: (error: unknown) => void;
+      let rejectWide!: (error: unknown) => void;
+      const closed = new Promise<Texture>((_, reject) => {
+        rejectClosed = reject;
+      });
+      const wide = new Promise<Texture>((_, reject) => {
+        rejectWide = reject;
+      });
+      const { registry, parent } = makeLayeredRegistry((asset) => {
+        if (asset === 'eyes_closed') return closed;
+        if (asset === 'eyes_wide') return wide;
+        return Promise.resolve(newTexture());
+      });
+      registry.show({ id: 'ch_hero', position: 'center' });
+      await flush();
+
+      registry.changeLayers(
+        'ch_hero',
+        { eyes: 'closed', glasses: null },
+        'none',
+        0,
+      );
+      registry.changeLayers(
+        'ch_hero',
+        { eyes: 'wide', glasses: null },
+        'none',
+        0,
+      );
+      rejectWide(new Error('wide unavailable'));
+      await flush();
+      rejectClosed(new Error('closed unavailable'));
+      await flush();
+
+      expect(registry.getCharacterState('ch_hero')).toMatchObject({
+        layers: { eyes: 'open', glasses: null },
+      });
+      const view = parent.children[0] as Container;
+      expect(slotOf(view, 'eyes')?.children.map((c) => c.label)).toEqual([
+        'eyes_open',
+      ]);
+    });
+
+    it('should tolerate malformed layers in restored state', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { registry, parent } = makeLayeredRegistry();
+
+      registry.setState([
+        {
+          id: 'ch_hero',
+          position: 'center',
+          opacity: 1,
+          spriteId: 'fallback',
+          layers: null as unknown as Record<string, string | null>,
+        },
+        {
+          id: 'other',
+          position: 'center',
+          opacity: 1,
+          layers: null as unknown as Record<string, string | null>,
+        },
+      ]);
+      await flush();
+
+      expect(registry.getCharacterState('ch_hero')).toMatchObject({
+        spriteId: 'fallback',
+      });
+      expect(registry.getCharacterState('other')).toBeNull();
+      expect(parent.children[0]).toBeInstanceOf(Sprite);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('should report target layers while a group texture is loading', async () => {
+      const load = deferred<Texture>();
+      const { registry } = makeLayeredRegistry((asset) =>
+        asset === 'eyes_closed' ? load.promise : Promise.resolve(newTexture()),
+      );
+      registry.show({ id: 'ch_hero', position: 'center' });
+      await flush();
+
+      registry.changeLayers(
+        'ch_hero',
+        { eyes: 'closed', glasses: null },
+        'fade',
+        200,
+      );
+      expect(registry.getCharacterState('ch_hero')).toMatchObject({
+        layers: { eyes: 'closed', glasses: null },
+      });
+      load.resolve(newTexture());
+    });
+
+    it('should sanitize removed variants to defaults on restore', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { registry } = makeLayeredRegistry();
+
+      registry.setState([
+        {
+          id: 'ch_hero',
+          position: 'center',
+          opacity: 1,
+          layers: { eyes: 'bogus', glasses: 'on' },
+        },
+      ]);
+      await flush();
+
+      expect(registry.getCharacterState('ch_hero')).toMatchObject({
+        layers: { eyes: 'open', glasses: 'on' },
+      });
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('should skip layered state when its declaration is missing', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { registry, parent } = makeLayeredRegistry();
+
+      registry.setState([
+        {
+          id: 'unknown',
+          position: 'center',
+          opacity: 1,
+          spriteId: 'fallback',
+          layers: { g: 'v' },
+        },
+      ]);
+      await flush();
+
+      expect(parent.children).toHaveLength(0);
+      expect(registry.getState()).toEqual([]);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
     });
   });
 });

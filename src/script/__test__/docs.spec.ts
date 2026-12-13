@@ -11,7 +11,7 @@ const docDir = fileURLToPath(new URL('../../../doc/dsl/', import.meta.url));
 const docs = readdirSync(docDir).filter((name) => name.endsWith('.md'));
 const WITH_EXAMPLES = new Set(['guide.md', 'language.md', 'reference.md']);
 const METADATA_KEYS = new Set(['title', 'author', 'version']);
-const NON_COMMAND_AT_NAMES = new Set(['endchoice']);
+const NON_COMMAND_AT_NAMES = new Set(['endchoice', 'endlayeredImage']);
 
 const parser = new Parser();
 

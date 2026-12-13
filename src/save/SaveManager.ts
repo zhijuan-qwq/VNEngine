@@ -8,7 +8,7 @@ import type {
 import type { StorageProvider } from './SaveStorage';
 
 /** 存档格式版本（架构文档 §9.3 / §14.3） */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 const SLOT_KEY_PREFIX = 'save_';
 const DEFAULT_SLOT_COUNT = 12;
@@ -24,7 +24,8 @@ export interface SaveManagerOptions {
 
 /**
  * 版本迁移：校验存档结构并（未来）按版本逐级升级。
- * 当前仅 v1，无升级步骤；未来在末尾按 version 循环转换数据结构。
+ * 当前为 v2（新增可选的 control），v1 无需转换即可读取；
+ * 未来在末尾按 version 循环转换数据结构。
  */
 export function migrate(raw: unknown): SaveData {
   if (typeof raw !== 'object' || raw === null) {
@@ -47,9 +48,9 @@ export function migrate(raw: unknown): SaveData {
  *
  * 保存的执行位置是被阻塞指令的下标（`script.pc` 在等待期返回阻塞命令而不是其
  * 之后），因此阻塞在 `@say`/`@choice`/`@wait` 上时读档会重放该命令；`@wait`
- * 会重新计满整个时长。已知限制：在 `@if` 块内或 `@call` 被调函数内存档仍会丢
- * 失分支匹配态/调用栈，读档重放到块尾的 `@endif`/`@return` 时将以 `script:error`
- * 停机。thumbnail/playTime 尚未接线，暂存空值。
+ * 会重新计满整个时长。`control` 一并保存分支状态与调用栈，读档可在 `@if` 块内、
+ * `@call` 子流程内继续。旧存档没有 `control`：可重建未闭合的 `@if`，但落在活动
+ * `@call` 内时无法恢复返回地址。thumbnail/playTime 尚未接线，暂存空值。
  */
 class SaveManager implements ISaveManager {
   private readonly storage: StorageProvider;
@@ -85,10 +86,12 @@ class SaveManager implements ISaveManager {
     const gameState: GameStateSnapshot = {
       currentScript: script.currentScript,
       scriptPC: script.pc,
+      control: script.control,
       variables: store.variables,
       flags: store.flags,
       bgImage: renderer.bgImage,
       characters: renderer.characters,
+      layeredScripts: engine.script.getLayeredImageScripts(),
       bgm: audio && audio.id !== '' ? audio : null,
       history,
       playTime: 0,
@@ -123,29 +126,54 @@ class SaveManager implements ISaveManager {
     const data = migrate(parsed);
     const gs = data.gameState;
 
-    // 变量先于脚本 load：分支条件按恢复后的变量求值
-    engine.variableStore.restore({ variables: gs.variables, flags: gs.flags });
-    engine.ui?.history?.restore(gs.history);
-    engine.renderer.setState({
-      bgImage: gs.bgImage,
-      characters: gs.characters,
-    });
+    // 注册表先快照再清空，读档失败时整体回滚；否则同一会话里的旧声明
+    // 会与存档声明冲突，或残留在读档后的注册表中。
+    const layeredSnapshot = engine.script.snapshotLayeredImages();
+    engine.script.resetLayeredImages();
+    try {
+      // 先加载全部脚本并把分层声明注册/校验完，再切换解释器；这样辅助脚本
+      // 缺失或声明冲突时不会留下“解释器已切到存档脚本、画面仍是旧会话”的半恢复状态。
+      const script = await engine.resource.loadScript(gs.currentScript);
 
-    if (gs.bgm && gs.bgm.id !== '') {
-      // 先触发加载 buffer，再回填进度（否则 setState 的 progress 会被忽略）
-      engine.eventBus.emit('audio:play', {
-        id: gs.bgm.id,
-        type: 'bgm',
-        loop: true,
+      // 存档记录了提供分层声明的脚本；只注册声明，不执行它们的解释器。
+      const registered = new Set([gs.currentScript]);
+      for (const scriptId of gs.layeredScripts ?? []) {
+        if (registered.has(scriptId)) continue;
+        registered.add(scriptId);
+        const layeredScript = await engine.resource.loadScript(scriptId);
+        engine.script.registerLayeredImageScript(scriptId, layeredScript);
+      }
+
+      // script.load 内部的 assertCompatible 会在解释器切换前发现当前脚本与
+      // 已注册声明的冲突；随后才校验 control 并切换 currentScript。
+      engine.script.load(gs.currentScript, script, gs.scriptPC, gs.control);
+
+      engine.variableStore.restore({
+        variables: gs.variables,
+        flags: gs.flags,
       });
-      engine.audio.setState(gs.bgm);
-    } else {
-      engine.eventBus.emit('audio:stop', { type: 'bgm' });
-      engine.audio.setState(null);
-    }
+      engine.ui?.history?.restore(gs.history);
+      engine.renderer.setState({
+        bgImage: gs.bgImage,
+        characters: gs.characters,
+      });
 
-    const script = await engine.resource.loadScript(gs.currentScript);
-    engine.script.load(gs.currentScript, script, gs.scriptPC);
+      if (gs.bgm && gs.bgm.id !== '') {
+        // 先触发加载 buffer，再回填进度（否则 setState 的 progress 会被忽略）
+        engine.eventBus.emit('audio:play', {
+          id: gs.bgm.id,
+          type: 'bgm',
+          loop: true,
+        });
+        engine.audio.setState(gs.bgm);
+      } else {
+        engine.eventBus.emit('audio:stop', { type: 'bgm' });
+        engine.audio.setState(null);
+      }
+    } catch (error) {
+      engine.script.restoreLayeredImages(layeredSnapshot);
+      throw error;
+    }
   }
 
   public list(): SaveSlotInfo[] {
