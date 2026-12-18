@@ -275,14 +275,32 @@ function restoreSprite(snap) {
 }
 
 /**
- * 解析一条对白 `speaker（token）：text`，输出 @say。
- * 星弥（含？？？时期）附带表情同步；男主的（心声）转为斜体独立说话人。
+ * 解析一条对白，输出 @say。
+ * 主角台词写 `「…」`，内心独白写 `_…_`（也兼容 `*…*`）：两者都用空说话人，
+ * 不显示名字，独白包斜体。其他角色写 `speaker（token）：text`；
+ * 星弥（含？？？时期）附带表情同步。
  */
 function emitDialogue(out, line) {
-  const match = /^(.+?)(?:（(.+?)）)?：(.*)$/.exec(line);
+  const trimmed = line.trim();
+  if (trimmed.startsWith('「') && trimmed.endsWith('」')) {
+    const text = trimmed.slice(1, -1);
+    out.push(`@say "" "${escapeText(text)}"`);
+    return;
+  }
+  const italicMark = trimmed[0];
+  if (
+    (italicMark === '*' || italicMark === '_') &&
+    trimmed.length >= 2 &&
+    trimmed.endsWith(italicMark)
+  ) {
+    const text = trimmed.slice(1, -1);
+    out.push(`@say "" "[i]${escapeText(text)}[/i]"`);
+    return;
+  }
+  const match = /^(.+?)(?:（(.+?)）)?：(.*)$/.exec(trimmed);
   if (!match) throw new Error(`Unrecognized dialogue line: ${line}`);
-  let [, name, annotation, text] = match;
-  text = text.trim().replace(/^\*/, '').replace(/\*$/, ''); // 剥掉 md 强调记号
+  const [, name, annotation] = match;
+  let text = match[3].trim();
   if (name === '星弥' || name === '？？？') {
     if (annotation) {
       const tokens = annotation.split(/[・→]/).map((t) => t.trim());
@@ -294,10 +312,7 @@ function emitDialogue(out, line) {
       }
     }
   }
-  if (name === '我' && annotation === '心声') {
-    name = '我（心声）';
-    text = `[i]${text}[/i]`;
-  }
+  text = text.trim();
   out.push(`@say "${name}" "${escapeText(text)}"`);
 }
 
