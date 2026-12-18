@@ -46,6 +46,67 @@ const spriteIds = new Set(
 );
 const bgmIds = await idsFrom(path.join(publicDir, 'bgm'), true);
 
+// ---- 分层立绘声明 ----
+const layeredDecls = new Map(
+  commands
+    .filter((c) => c.type === 'layeredImage')
+    .map((c) => [c.args.id, c.args]),
+);
+const LAYERED_OPTION_KEYS = new Set(['sprite', 'transition', 'duration']);
+
+function layeredGroups(decl) {
+  return new Map(
+    decl.stack
+      .filter((item) => item.type === 'group')
+      .map((item) => [item.name, item]),
+  );
+}
+
+for (const decl of layeredDecls.values()) {
+  for (const item of decl.stack) {
+    const assets =
+      item.type === 'always' ? [item.asset] : item.variants.map((v) => v.asset);
+    for (const asset of assets) {
+      if (!spriteIds.has(asset)) {
+        errors.push(
+          `line ${decl.line ?? item.line}: layered image "${decl.id}" references missing asset "${asset}"`,
+        );
+      }
+    }
+  }
+}
+
+/** 校验 @show/@sprite 里的分组键值。 */
+function validateLayerArgs(decl, args, cmd) {
+  const groups = layeredGroups(decl);
+  for (const [key, value] of Object.entries(args)) {
+    if (/^[0-9]+$/.test(key) || LAYERED_OPTION_KEYS.has(key)) continue;
+    const group = groups.get(key);
+    if (!group) {
+      errors.push(
+        `line ${cmd.line}: layered image "${decl.id}" has no group "${key}"`,
+      );
+      continue;
+    }
+    if (
+      value !== 'none' &&
+      !group.variants.some((variant) => variant.name === value)
+    ) {
+      errors.push(
+        `line ${cmd.line}: group "${key}" of "${decl.id}" has no variant "${value}"`,
+      );
+    }
+  }
+}
+
+function validatePreset(decl, name, cmd) {
+  if (!decl.presets?.some((preset) => preset.name === name)) {
+    errors.push(
+      `line ${cmd.line}: layered image "${decl.id}" has no preset "${name}"`,
+    );
+  }
+}
+
 // ---- 标签表 ----
 const labels = new Set(
   commands.filter((c) => c.type === 'label').map((c) => c.args.name),
@@ -91,10 +152,30 @@ for (const cmd of commands) {
     case 'show':
     case 'sprite': {
       const charId = cmd.args['0'];
-      const spriteName =
-        cmd.type === 'show' ? (cmd.args.sprite ?? 'default') : cmd.args['1'];
       if (charId !== 'xingmi')
         errors.push(`line ${line}: unknown character "${charId}"`);
+      const decl = layeredDecls.get(charId);
+      if (decl) {
+        if (cmd.type === 'show' && cmd.args.sprite !== undefined) {
+          validatePreset(decl, cmd.args.sprite, cmd);
+        }
+        if (cmd.type === 'sprite' && typeof cmd.args['1'] === 'string') {
+          const name = cmd.args['1'];
+          const isTransition = [
+            'fade',
+            'slide',
+            'slideL',
+            'slideR',
+            'zoom',
+            'none',
+          ].includes(name);
+          if (!isTransition) validatePreset(decl, name, cmd);
+        }
+        validateLayerArgs(decl, cmd.args, cmd);
+        break;
+      }
+      const spriteName =
+        cmd.type === 'show' ? (cmd.args.sprite ?? 'default') : cmd.args['1'];
       const id = `${charId}_${spriteName}`;
       if (!spriteIds.has(id))
         errors.push(

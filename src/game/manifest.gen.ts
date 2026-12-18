@@ -42,642 +42,106 @@ export const gameManifest: AssetManifest = {
     street_4: '/bg/street/street_4.webp',
     subway_1: '/bg/subway/subway_1.webp',
     subway_2: '/bg/subway/subway_2.webp',
-    xingmi_c1_f1_astonished_black:
-      '/char/xingmi/xingmi_c1_f1_astonished_black.png',
-    xingmi_c1_f1_astonished_blush:
-      '/char/xingmi/xingmi_c1_f1_astonished_blush.png',
-    xingmi_c1_f1_astonished_cry: '/char/xingmi/xingmi_c1_f1_astonished_cry.png',
-    xingmi_c1_f1_astonished_shy: '/char/xingmi/xingmi_c1_f1_astonished_shy.png',
-    xingmi_c1_f1_bewilderment_black:
-      '/char/xingmi/xingmi_c1_f1_bewilderment_black.png',
-    xingmi_c1_f1_bewilderment_blush:
-      '/char/xingmi/xingmi_c1_f1_bewilderment_blush.png',
-    xingmi_c1_f1_bewilderment_cry:
-      '/char/xingmi/xingmi_c1_f1_bewilderment_cry.png',
-    xingmi_c1_f1_bewilderment_shy:
-      '/char/xingmi/xingmi_c1_f1_bewilderment_shy.png',
-    xingmi_c1_f1_black_black: '/char/xingmi/xingmi_c1_f1_black_black.png',
-    xingmi_c1_f1_black_blush: '/char/xingmi/xingmi_c1_f1_black_blush.png',
-    xingmi_c1_f1_black_cry: '/char/xingmi/xingmi_c1_f1_black_cry.png',
-    xingmi_c1_f1_black_shy: '/char/xingmi/xingmi_c1_f1_black_shy.png',
-    xingmi_c1_f1_cachinnation_black:
-      '/char/xingmi/xingmi_c1_f1_cachinnation_black.png',
-    xingmi_c1_f1_cachinnation_blush:
-      '/char/xingmi/xingmi_c1_f1_cachinnation_blush.png',
-    xingmi_c1_f1_cachinnation_cry:
-      '/char/xingmi/xingmi_c1_f1_cachinnation_cry.png',
-    xingmi_c1_f1_cachinnation_shy:
-      '/char/xingmi/xingmi_c1_f1_cachinnation_shy.png',
-    xingmi_c1_f1_calm_black: '/char/xingmi/xingmi_c1_f1_calm_black.png',
-    xingmi_c1_f1_calm_blush: '/char/xingmi/xingmi_c1_f1_calm_blush.png',
-    xingmi_c1_f1_calm_cry: '/char/xingmi/xingmi_c1_f1_calm_cry.png',
-    xingmi_c1_f1_calm_shy: '/char/xingmi/xingmi_c1_f1_calm_shy.png',
-    xingmi_c1_f1_cat_mouth_black:
-      '/char/xingmi/xingmi_c1_f1_cat_mouth_black.png',
-    xingmi_c1_f1_cat_mouth_blush:
-      '/char/xingmi/xingmi_c1_f1_cat_mouth_blush.png',
-    xingmi_c1_f1_cat_mouth_cry: '/char/xingmi/xingmi_c1_f1_cat_mouth_cry.png',
-    xingmi_c1_f1_cat_mouth_shy: '/char/xingmi/xingmi_c1_f1_cat_mouth_shy.png',
-    xingmi_c1_f1_cry_black: '/char/xingmi/xingmi_c1_f1_cry_black.png',
-    xingmi_c1_f1_cry_blush: '/char/xingmi/xingmi_c1_f1_cry_blush.png',
-    xingmi_c1_f1_cry_cry: '/char/xingmi/xingmi_c1_f1_cry_cry.png',
-    xingmi_c1_f1_cry_shy: '/char/xingmi/xingmi_c1_f1_cry_shy.png',
-    xingmi_c1_f1_despise_black: '/char/xingmi/xingmi_c1_f1_despise_black.png',
-    xingmi_c1_f1_despise_blush: '/char/xingmi/xingmi_c1_f1_despise_blush.png',
-    xingmi_c1_f1_despise_cry: '/char/xingmi/xingmi_c1_f1_despise_cry.png',
-    xingmi_c1_f1_despise_shy: '/char/xingmi/xingmi_c1_f1_despise_shy.png',
-    xingmi_c1_f1_eyes_closed_black:
-      '/char/xingmi/xingmi_c1_f1_eyes_closed_black.png',
-    xingmi_c1_f1_eyes_closed_blush:
-      '/char/xingmi/xingmi_c1_f1_eyes_closed_blush.png',
-    xingmi_c1_f1_eyes_closed_cry:
-      '/char/xingmi/xingmi_c1_f1_eyes_closed_cry.png',
-    xingmi_c1_f1_eyes_closed_shy:
-      '/char/xingmi/xingmi_c1_f1_eyes_closed_shy.png',
-    xingmi_c1_f1_focus_black: '/char/xingmi/xingmi_c1_f1_focus_black.png',
-    xingmi_c1_f1_focus_blush: '/char/xingmi/xingmi_c1_f1_focus_blush.png',
-    xingmi_c1_f1_focus_cry: '/char/xingmi/xingmi_c1_f1_focus_cry.png',
-    xingmi_c1_f1_focus_shy: '/char/xingmi/xingmi_c1_f1_focus_shy.png',
-    xingmi_c1_f1_laugh_open_black:
-      '/char/xingmi/xingmi_c1_f1_laugh_open_black.png',
-    xingmi_c1_f1_laugh_open_blush:
-      '/char/xingmi/xingmi_c1_f1_laugh_open_blush.png',
-    xingmi_c1_f1_laugh_open_cry: '/char/xingmi/xingmi_c1_f1_laugh_open_cry.png',
-    xingmi_c1_f1_laugh_open_shy: '/char/xingmi/xingmi_c1_f1_laugh_open_shy.png',
-    xingmi_c1_f1_not_good_black: '/char/xingmi/xingmi_c1_f1_not_good_black.png',
-    xingmi_c1_f1_not_good_blush: '/char/xingmi/xingmi_c1_f1_not_good_blush.png',
-    xingmi_c1_f1_not_good_cry: '/char/xingmi/xingmi_c1_f1_not_good_cry.png',
-    xingmi_c1_f1_not_good_shy: '/char/xingmi/xingmi_c1_f1_not_good_shy.png',
-    xingmi_c1_f1_oo_black: '/char/xingmi/xingmi_c1_f1_oo_black.png',
-    xingmi_c1_f1_oo_blush: '/char/xingmi/xingmi_c1_f1_oo_blush.png',
-    xingmi_c1_f1_oo_cry: '/char/xingmi/xingmi_c1_f1_oo_cry.png',
-    xingmi_c1_f1_oo_shy: '/char/xingmi/xingmi_c1_f1_oo_shy.png',
-    xingmi_c1_f1_pout_black: '/char/xingmi/xingmi_c1_f1_pout_black.png',
-    xingmi_c1_f1_pout_blush: '/char/xingmi/xingmi_c1_f1_pout_blush.png',
-    xingmi_c1_f1_pout_cry: '/char/xingmi/xingmi_c1_f1_pout_cry.png',
-    xingmi_c1_f1_pout_shy: '/char/xingmi/xingmi_c1_f1_pout_shy.png',
-    xingmi_c1_f1_shy_black: '/char/xingmi/xingmi_c1_f1_shy_black.png',
-    xingmi_c1_f1_shy_blush: '/char/xingmi/xingmi_c1_f1_shy_blush.png',
-    xingmi_c1_f1_shy_cry: '/char/xingmi/xingmi_c1_f1_shy_cry.png',
-    xingmi_c1_f1_shy_shy: '/char/xingmi/xingmi_c1_f1_shy_shy.png',
-    xingmi_c1_f1_sigh_black: '/char/xingmi/xingmi_c1_f1_sigh_black.png',
-    xingmi_c1_f1_sigh_blush: '/char/xingmi/xingmi_c1_f1_sigh_blush.png',
-    xingmi_c1_f1_sigh_cry: '/char/xingmi/xingmi_c1_f1_sigh_cry.png',
-    xingmi_c1_f1_sigh_shy: '/char/xingmi/xingmi_c1_f1_sigh_shy.png',
-    xingmi_c1_f1_smile_close_black:
-      '/char/xingmi/xingmi_c1_f1_smile_close_black.png',
-    xingmi_c1_f1_smile_close_blush:
-      '/char/xingmi/xingmi_c1_f1_smile_close_blush.png',
-    xingmi_c1_f1_smile_close_cry:
-      '/char/xingmi/xingmi_c1_f1_smile_close_cry.png',
-    xingmi_c1_f1_smile_close_shy:
-      '/char/xingmi/xingmi_c1_f1_smile_close_shy.png',
-    xingmi_c1_f1_smile_black: '/char/xingmi/xingmi_c1_f1_smile_black.png',
-    xingmi_c1_f1_smile_blush: '/char/xingmi/xingmi_c1_f1_smile_blush.png',
-    xingmi_c1_f1_smile_cry: '/char/xingmi/xingmi_c1_f1_smile_cry.png',
-    xingmi_c1_f1_smile_shy: '/char/xingmi/xingmi_c1_f1_smile_shy.png',
-    xingmi_c1_f1_surprised_but_black:
-      '/char/xingmi/xingmi_c1_f1_surprised_but_black.png',
-    xingmi_c1_f1_surprised_but_blush:
-      '/char/xingmi/xingmi_c1_f1_surprised_but_blush.png',
-    xingmi_c1_f1_surprised_but_cry:
-      '/char/xingmi/xingmi_c1_f1_surprised_but_cry.png',
-    xingmi_c1_f1_surprised_but_shy:
-      '/char/xingmi/xingmi_c1_f1_surprised_but_shy.png',
-    xingmi_c1_f1_wink_black: '/char/xingmi/xingmi_c1_f1_wink_black.png',
-    xingmi_c1_f1_wink_blush: '/char/xingmi/xingmi_c1_f1_wink_blush.png',
-    xingmi_c1_f1_wink_cry: '/char/xingmi/xingmi_c1_f1_wink_cry.png',
-    xingmi_c1_f1_wink_shy: '/char/xingmi/xingmi_c1_f1_wink_shy.png',
-    xingmi_c1_f2_astonished_black:
-      '/char/xingmi/xingmi_c1_f2_astonished_black.png',
-    xingmi_c1_f2_astonished_blush:
-      '/char/xingmi/xingmi_c1_f2_astonished_blush.png',
-    xingmi_c1_f2_astonished_cry: '/char/xingmi/xingmi_c1_f2_astonished_cry.png',
-    xingmi_c1_f2_astonished_shy: '/char/xingmi/xingmi_c1_f2_astonished_shy.png',
-    xingmi_c1_f2_bewilderment_black:
-      '/char/xingmi/xingmi_c1_f2_bewilderment_black.png',
-    xingmi_c1_f2_bewilderment_blush:
-      '/char/xingmi/xingmi_c1_f2_bewilderment_blush.png',
-    xingmi_c1_f2_bewilderment_cry:
-      '/char/xingmi/xingmi_c1_f2_bewilderment_cry.png',
-    xingmi_c1_f2_bewilderment_shy:
-      '/char/xingmi/xingmi_c1_f2_bewilderment_shy.png',
-    xingmi_c1_f2_black_black: '/char/xingmi/xingmi_c1_f2_black_black.png',
-    xingmi_c1_f2_black_blush: '/char/xingmi/xingmi_c1_f2_black_blush.png',
-    xingmi_c1_f2_black_cry: '/char/xingmi/xingmi_c1_f2_black_cry.png',
-    xingmi_c1_f2_black_shy: '/char/xingmi/xingmi_c1_f2_black_shy.png',
-    xingmi_c1_f2_cachinnation_black:
-      '/char/xingmi/xingmi_c1_f2_cachinnation_black.png',
-    xingmi_c1_f2_cachinnation_blush:
-      '/char/xingmi/xingmi_c1_f2_cachinnation_blush.png',
-    xingmi_c1_f2_cachinnation_cry:
-      '/char/xingmi/xingmi_c1_f2_cachinnation_cry.png',
-    xingmi_c1_f2_cachinnation_shy:
-      '/char/xingmi/xingmi_c1_f2_cachinnation_shy.png',
-    xingmi_c1_f2_calm_black: '/char/xingmi/xingmi_c1_f2_calm_black.png',
-    xingmi_c1_f2_calm_blush: '/char/xingmi/xingmi_c1_f2_calm_blush.png',
-    xingmi_c1_f2_calm_cry: '/char/xingmi/xingmi_c1_f2_calm_cry.png',
-    xingmi_c1_f2_calm_shy: '/char/xingmi/xingmi_c1_f2_calm_shy.png',
-    xingmi_c1_f2_cat_mouth_black:
-      '/char/xingmi/xingmi_c1_f2_cat_mouth_black.png',
-    xingmi_c1_f2_cat_mouth_blush:
-      '/char/xingmi/xingmi_c1_f2_cat_mouth_blush.png',
-    xingmi_c1_f2_cat_mouth_cry: '/char/xingmi/xingmi_c1_f2_cat_mouth_cry.png',
-    xingmi_c1_f2_cat_mouth_shy: '/char/xingmi/xingmi_c1_f2_cat_mouth_shy.png',
-    xingmi_c1_f2_cry_black: '/char/xingmi/xingmi_c1_f2_cry_black.png',
-    xingmi_c1_f2_cry_blush: '/char/xingmi/xingmi_c1_f2_cry_blush.png',
-    xingmi_c1_f2_cry_cry: '/char/xingmi/xingmi_c1_f2_cry_cry.png',
-    xingmi_c1_f2_cry_shy: '/char/xingmi/xingmi_c1_f2_cry_shy.png',
-    xingmi_c1_f2_despise_black: '/char/xingmi/xingmi_c1_f2_despise_black.png',
-    xingmi_c1_f2_despise_blush: '/char/xingmi/xingmi_c1_f2_despise_blush.png',
-    xingmi_c1_f2_despise_cry: '/char/xingmi/xingmi_c1_f2_despise_cry.png',
-    xingmi_c1_f2_despise_shy: '/char/xingmi/xingmi_c1_f2_despise_shy.png',
-    xingmi_c1_f2_eyes_closed_black:
-      '/char/xingmi/xingmi_c1_f2_eyes_closed_black.png',
-    xingmi_c1_f2_eyes_closed_blush:
-      '/char/xingmi/xingmi_c1_f2_eyes_closed_blush.png',
-    xingmi_c1_f2_eyes_closed_cry:
-      '/char/xingmi/xingmi_c1_f2_eyes_closed_cry.png',
-    xingmi_c1_f2_eyes_closed_shy:
-      '/char/xingmi/xingmi_c1_f2_eyes_closed_shy.png',
-    xingmi_c1_f2_focus_black: '/char/xingmi/xingmi_c1_f2_focus_black.png',
-    xingmi_c1_f2_focus_blush: '/char/xingmi/xingmi_c1_f2_focus_blush.png',
-    xingmi_c1_f2_focus_cry: '/char/xingmi/xingmi_c1_f2_focus_cry.png',
-    xingmi_c1_f2_focus_shy: '/char/xingmi/xingmi_c1_f2_focus_shy.png',
-    xingmi_c1_f2_laugh_open_black:
-      '/char/xingmi/xingmi_c1_f2_laugh_open_black.png',
-    xingmi_c1_f2_laugh_open_blush:
-      '/char/xingmi/xingmi_c1_f2_laugh_open_blush.png',
-    xingmi_c1_f2_laugh_open_cry: '/char/xingmi/xingmi_c1_f2_laugh_open_cry.png',
-    xingmi_c1_f2_laugh_open_shy: '/char/xingmi/xingmi_c1_f2_laugh_open_shy.png',
-    xingmi_c1_f2_not_good_black: '/char/xingmi/xingmi_c1_f2_not_good_black.png',
-    xingmi_c1_f2_not_good_blush: '/char/xingmi/xingmi_c1_f2_not_good_blush.png',
-    xingmi_c1_f2_not_good_cry: '/char/xingmi/xingmi_c1_f2_not_good_cry.png',
-    xingmi_c1_f2_not_good_shy: '/char/xingmi/xingmi_c1_f2_not_good_shy.png',
-    xingmi_c1_f2_oo_black: '/char/xingmi/xingmi_c1_f2_oo_black.png',
-    xingmi_c1_f2_oo_blush: '/char/xingmi/xingmi_c1_f2_oo_blush.png',
-    xingmi_c1_f2_oo_cry: '/char/xingmi/xingmi_c1_f2_oo_cry.png',
-    xingmi_c1_f2_oo_shy: '/char/xingmi/xingmi_c1_f2_oo_shy.png',
-    xingmi_c1_f2_pout_black: '/char/xingmi/xingmi_c1_f2_pout_black.png',
-    xingmi_c1_f2_pout_blush: '/char/xingmi/xingmi_c1_f2_pout_blush.png',
-    xingmi_c1_f2_pout_cry: '/char/xingmi/xingmi_c1_f2_pout_cry.png',
-    xingmi_c1_f2_pout_shy: '/char/xingmi/xingmi_c1_f2_pout_shy.png',
-    xingmi_c1_f2_shy_black: '/char/xingmi/xingmi_c1_f2_shy_black.png',
-    xingmi_c1_f2_shy_blush: '/char/xingmi/xingmi_c1_f2_shy_blush.png',
-    xingmi_c1_f2_shy_cry: '/char/xingmi/xingmi_c1_f2_shy_cry.png',
-    xingmi_c1_f2_shy_shy: '/char/xingmi/xingmi_c1_f2_shy_shy.png',
-    xingmi_c1_f2_sigh_black: '/char/xingmi/xingmi_c1_f2_sigh_black.png',
-    xingmi_c1_f2_sigh_blush: '/char/xingmi/xingmi_c1_f2_sigh_blush.png',
-    xingmi_c1_f2_sigh_cry: '/char/xingmi/xingmi_c1_f2_sigh_cry.png',
-    xingmi_c1_f2_sigh_shy: '/char/xingmi/xingmi_c1_f2_sigh_shy.png',
-    xingmi_c1_f2_smile_close_black:
-      '/char/xingmi/xingmi_c1_f2_smile_close_black.png',
-    xingmi_c1_f2_smile_close_blush:
-      '/char/xingmi/xingmi_c1_f2_smile_close_blush.png',
-    xingmi_c1_f2_smile_close_cry:
-      '/char/xingmi/xingmi_c1_f2_smile_close_cry.png',
-    xingmi_c1_f2_smile_close_shy:
-      '/char/xingmi/xingmi_c1_f2_smile_close_shy.png',
-    xingmi_c1_f2_smile_black: '/char/xingmi/xingmi_c1_f2_smile_black.png',
-    xingmi_c1_f2_smile_blush: '/char/xingmi/xingmi_c1_f2_smile_blush.png',
-    xingmi_c1_f2_smile_cry: '/char/xingmi/xingmi_c1_f2_smile_cry.png',
-    xingmi_c1_f2_smile_shy: '/char/xingmi/xingmi_c1_f2_smile_shy.png',
-    xingmi_c1_f2_surprised_but_black:
-      '/char/xingmi/xingmi_c1_f2_surprised_but_black.png',
-    xingmi_c1_f2_surprised_but_blush:
-      '/char/xingmi/xingmi_c1_f2_surprised_but_blush.png',
-    xingmi_c1_f2_surprised_but_cry:
-      '/char/xingmi/xingmi_c1_f2_surprised_but_cry.png',
-    xingmi_c1_f2_surprised_but_shy:
-      '/char/xingmi/xingmi_c1_f2_surprised_but_shy.png',
-    xingmi_c1_f2_wink_black: '/char/xingmi/xingmi_c1_f2_wink_black.png',
-    xingmi_c1_f2_wink_blush: '/char/xingmi/xingmi_c1_f2_wink_blush.png',
-    xingmi_c1_f2_wink_cry: '/char/xingmi/xingmi_c1_f2_wink_cry.png',
-    xingmi_c1_f2_wink_shy: '/char/xingmi/xingmi_c1_f2_wink_shy.png',
-    xingmi_c1_s1_astonished_black:
-      '/char/xingmi/xingmi_c1_s1_astonished_black.png',
-    xingmi_c1_s1_astonished_blush:
-      '/char/xingmi/xingmi_c1_s1_astonished_blush.png',
-    xingmi_c1_s1_astonished_cry: '/char/xingmi/xingmi_c1_s1_astonished_cry.png',
-    xingmi_c1_s1_astonished_shy: '/char/xingmi/xingmi_c1_s1_astonished_shy.png',
-    xingmi_c1_s1_bewilderment_black:
-      '/char/xingmi/xingmi_c1_s1_bewilderment_black.png',
-    xingmi_c1_s1_bewilderment_blush:
-      '/char/xingmi/xingmi_c1_s1_bewilderment_blush.png',
-    xingmi_c1_s1_bewilderment_cry:
-      '/char/xingmi/xingmi_c1_s1_bewilderment_cry.png',
-    xingmi_c1_s1_bewilderment_shy:
-      '/char/xingmi/xingmi_c1_s1_bewilderment_shy.png',
-    xingmi_c1_s1_black_black: '/char/xingmi/xingmi_c1_s1_black_black.png',
-    xingmi_c1_s1_black_blush: '/char/xingmi/xingmi_c1_s1_black_blush.png',
-    xingmi_c1_s1_black_cry: '/char/xingmi/xingmi_c1_s1_black_cry.png',
-    xingmi_c1_s1_black_shy: '/char/xingmi/xingmi_c1_s1_black_shy.png',
-    xingmi_c1_s1_cachinnation_black:
-      '/char/xingmi/xingmi_c1_s1_cachinnation_black.png',
-    xingmi_c1_s1_cachinnation_blush:
-      '/char/xingmi/xingmi_c1_s1_cachinnation_blush.png',
-    xingmi_c1_s1_cachinnation_cry:
-      '/char/xingmi/xingmi_c1_s1_cachinnation_cry.png',
-    xingmi_c1_s1_cachinnation_shy:
-      '/char/xingmi/xingmi_c1_s1_cachinnation_shy.png',
-    xingmi_c1_s1_calm_black: '/char/xingmi/xingmi_c1_s1_calm_black.png',
-    xingmi_c1_s1_calm_blush: '/char/xingmi/xingmi_c1_s1_calm_blush.png',
-    xingmi_c1_s1_calm_cry: '/char/xingmi/xingmi_c1_s1_calm_cry.png',
-    xingmi_c1_s1_calm_shy: '/char/xingmi/xingmi_c1_s1_calm_shy.png',
-    xingmi_c1_s1_cat_mouth_black:
-      '/char/xingmi/xingmi_c1_s1_cat_mouth_black.png',
-    xingmi_c1_s1_cat_mouth_blush:
-      '/char/xingmi/xingmi_c1_s1_cat_mouth_blush.png',
-    xingmi_c1_s1_cat_mouth_cry: '/char/xingmi/xingmi_c1_s1_cat_mouth_cry.png',
-    xingmi_c1_s1_cat_mouth_shy: '/char/xingmi/xingmi_c1_s1_cat_mouth_shy.png',
-    xingmi_c1_s1_cry_black: '/char/xingmi/xingmi_c1_s1_cry_black.png',
-    xingmi_c1_s1_cry_blush: '/char/xingmi/xingmi_c1_s1_cry_blush.png',
-    xingmi_c1_s1_cry_cry: '/char/xingmi/xingmi_c1_s1_cry_cry.png',
-    xingmi_c1_s1_cry_shy: '/char/xingmi/xingmi_c1_s1_cry_shy.png',
-    xingmi_c1_s1_despise_black: '/char/xingmi/xingmi_c1_s1_despise_black.png',
-    xingmi_c1_s1_despise_blush: '/char/xingmi/xingmi_c1_s1_despise_blush.png',
-    xingmi_c1_s1_despise_cry: '/char/xingmi/xingmi_c1_s1_despise_cry.png',
-    xingmi_c1_s1_despise_shy: '/char/xingmi/xingmi_c1_s1_despise_shy.png',
-    xingmi_c1_s1_eyes_closed_black:
-      '/char/xingmi/xingmi_c1_s1_eyes_closed_black.png',
-    xingmi_c1_s1_eyes_closed_blush:
-      '/char/xingmi/xingmi_c1_s1_eyes_closed_blush.png',
-    xingmi_c1_s1_eyes_closed_cry:
-      '/char/xingmi/xingmi_c1_s1_eyes_closed_cry.png',
-    xingmi_c1_s1_eyes_closed_shy:
-      '/char/xingmi/xingmi_c1_s1_eyes_closed_shy.png',
-    xingmi_c1_s1_focus_black: '/char/xingmi/xingmi_c1_s1_focus_black.png',
-    xingmi_c1_s1_focus_blush: '/char/xingmi/xingmi_c1_s1_focus_blush.png',
-    xingmi_c1_s1_focus_cry: '/char/xingmi/xingmi_c1_s1_focus_cry.png',
-    xingmi_c1_s1_focus_shy: '/char/xingmi/xingmi_c1_s1_focus_shy.png',
-    xingmi_c1_s1_laugh_open_black:
-      '/char/xingmi/xingmi_c1_s1_laugh_open_black.png',
-    xingmi_c1_s1_laugh_open_blush:
-      '/char/xingmi/xingmi_c1_s1_laugh_open_blush.png',
-    xingmi_c1_s1_laugh_open_cry: '/char/xingmi/xingmi_c1_s1_laugh_open_cry.png',
-    xingmi_c1_s1_laugh_open_shy: '/char/xingmi/xingmi_c1_s1_laugh_open_shy.png',
-    xingmi_c1_s1_not_good_black: '/char/xingmi/xingmi_c1_s1_not_good_black.png',
-    xingmi_c1_s1_not_good_blush: '/char/xingmi/xingmi_c1_s1_not_good_blush.png',
-    xingmi_c1_s1_not_good_cry: '/char/xingmi/xingmi_c1_s1_not_good_cry.png',
-    xingmi_c1_s1_not_good_shy: '/char/xingmi/xingmi_c1_s1_not_good_shy.png',
-    xingmi_c1_s1_oo_black: '/char/xingmi/xingmi_c1_s1_oo_black.png',
-    xingmi_c1_s1_oo_blush: '/char/xingmi/xingmi_c1_s1_oo_blush.png',
-    xingmi_c1_s1_oo_cry: '/char/xingmi/xingmi_c1_s1_oo_cry.png',
-    xingmi_c1_s1_oo_shy: '/char/xingmi/xingmi_c1_s1_oo_shy.png',
-    xingmi_c1_s1_pout_black: '/char/xingmi/xingmi_c1_s1_pout_black.png',
-    xingmi_c1_s1_pout_blush: '/char/xingmi/xingmi_c1_s1_pout_blush.png',
-    xingmi_c1_s1_pout_cry: '/char/xingmi/xingmi_c1_s1_pout_cry.png',
-    xingmi_c1_s1_pout_shy: '/char/xingmi/xingmi_c1_s1_pout_shy.png',
-    xingmi_c1_s1_shy_black: '/char/xingmi/xingmi_c1_s1_shy_black.png',
-    xingmi_c1_s1_shy_blush: '/char/xingmi/xingmi_c1_s1_shy_blush.png',
-    xingmi_c1_s1_shy_cry: '/char/xingmi/xingmi_c1_s1_shy_cry.png',
-    xingmi_c1_s1_shy_shy: '/char/xingmi/xingmi_c1_s1_shy_shy.png',
-    xingmi_c1_s1_sigh_black: '/char/xingmi/xingmi_c1_s1_sigh_black.png',
-    xingmi_c1_s1_sigh_blush: '/char/xingmi/xingmi_c1_s1_sigh_blush.png',
-    xingmi_c1_s1_sigh_cry: '/char/xingmi/xingmi_c1_s1_sigh_cry.png',
-    xingmi_c1_s1_sigh_shy: '/char/xingmi/xingmi_c1_s1_sigh_shy.png',
-    xingmi_c1_s1_smile_close_black:
-      '/char/xingmi/xingmi_c1_s1_smile_close_black.png',
-    xingmi_c1_s1_smile_close_blush:
-      '/char/xingmi/xingmi_c1_s1_smile_close_blush.png',
-    xingmi_c1_s1_smile_close_cry:
-      '/char/xingmi/xingmi_c1_s1_smile_close_cry.png',
-    xingmi_c1_s1_smile_close_shy:
-      '/char/xingmi/xingmi_c1_s1_smile_close_shy.png',
-    xingmi_c1_s1_smile_black: '/char/xingmi/xingmi_c1_s1_smile_black.png',
-    xingmi_c1_s1_smile_blush: '/char/xingmi/xingmi_c1_s1_smile_blush.png',
-    xingmi_c1_s1_smile_cry: '/char/xingmi/xingmi_c1_s1_smile_cry.png',
-    xingmi_c1_s1_smile_shy: '/char/xingmi/xingmi_c1_s1_smile_shy.png',
-    xingmi_c1_s1_surprised_but_black:
-      '/char/xingmi/xingmi_c1_s1_surprised_but_black.png',
-    xingmi_c1_s1_surprised_but_blush:
-      '/char/xingmi/xingmi_c1_s1_surprised_but_blush.png',
-    xingmi_c1_s1_surprised_but_cry:
-      '/char/xingmi/xingmi_c1_s1_surprised_but_cry.png',
-    xingmi_c1_s1_surprised_but_shy:
-      '/char/xingmi/xingmi_c1_s1_surprised_but_shy.png',
-    xingmi_c1_s1_wink_black: '/char/xingmi/xingmi_c1_s1_wink_black.png',
-    xingmi_c1_s1_wink_blush: '/char/xingmi/xingmi_c1_s1_wink_blush.png',
-    xingmi_c1_s1_wink_cry: '/char/xingmi/xingmi_c1_s1_wink_cry.png',
-    xingmi_c1_s1_wink_shy: '/char/xingmi/xingmi_c1_s1_wink_shy.png',
-    xingmi_c2_f1_astonished_black:
-      '/char/xingmi/xingmi_c2_f1_astonished_black.png',
-    xingmi_c2_f1_astonished_blush:
-      '/char/xingmi/xingmi_c2_f1_astonished_blush.png',
-    xingmi_c2_f1_astonished_cry: '/char/xingmi/xingmi_c2_f1_astonished_cry.png',
-    xingmi_c2_f1_astonished_shy: '/char/xingmi/xingmi_c2_f1_astonished_shy.png',
-    xingmi_c2_f1_bewilderment_black:
-      '/char/xingmi/xingmi_c2_f1_bewilderment_black.png',
-    xingmi_c2_f1_bewilderment_blush:
-      '/char/xingmi/xingmi_c2_f1_bewilderment_blush.png',
-    xingmi_c2_f1_bewilderment_cry:
-      '/char/xingmi/xingmi_c2_f1_bewilderment_cry.png',
-    xingmi_c2_f1_bewilderment_shy:
-      '/char/xingmi/xingmi_c2_f1_bewilderment_shy.png',
-    xingmi_c2_f1_black_black: '/char/xingmi/xingmi_c2_f1_black_black.png',
-    xingmi_c2_f1_black_blush: '/char/xingmi/xingmi_c2_f1_black_blush.png',
-    xingmi_c2_f1_black_cry: '/char/xingmi/xingmi_c2_f1_black_cry.png',
-    xingmi_c2_f1_black_shy: '/char/xingmi/xingmi_c2_f1_black_shy.png',
-    xingmi_c2_f1_cachinnation_black:
-      '/char/xingmi/xingmi_c2_f1_cachinnation_black.png',
-    xingmi_c2_f1_cachinnation_blush:
-      '/char/xingmi/xingmi_c2_f1_cachinnation_blush.png',
-    xingmi_c2_f1_cachinnation_cry:
-      '/char/xingmi/xingmi_c2_f1_cachinnation_cry.png',
-    xingmi_c2_f1_cachinnation_shy:
-      '/char/xingmi/xingmi_c2_f1_cachinnation_shy.png',
-    xingmi_c2_f1_calm_black: '/char/xingmi/xingmi_c2_f1_calm_black.png',
-    xingmi_c2_f1_calm_blush: '/char/xingmi/xingmi_c2_f1_calm_blush.png',
-    xingmi_c2_f1_calm_cry: '/char/xingmi/xingmi_c2_f1_calm_cry.png',
-    xingmi_c2_f1_calm_shy: '/char/xingmi/xingmi_c2_f1_calm_shy.png',
-    xingmi_c2_f1_cat_mouth_black:
-      '/char/xingmi/xingmi_c2_f1_cat_mouth_black.png',
-    xingmi_c2_f1_cat_mouth_blush:
-      '/char/xingmi/xingmi_c2_f1_cat_mouth_blush.png',
-    xingmi_c2_f1_cat_mouth_cry: '/char/xingmi/xingmi_c2_f1_cat_mouth_cry.png',
-    xingmi_c2_f1_cat_mouth_shy: '/char/xingmi/xingmi_c2_f1_cat_mouth_shy.png',
-    xingmi_c2_f1_cry_black: '/char/xingmi/xingmi_c2_f1_cry_black.png',
-    xingmi_c2_f1_cry_blush: '/char/xingmi/xingmi_c2_f1_cry_blush.png',
-    xingmi_c2_f1_cry_cry: '/char/xingmi/xingmi_c2_f1_cry_cry.png',
-    xingmi_c2_f1_cry_shy: '/char/xingmi/xingmi_c2_f1_cry_shy.png',
-    xingmi_c2_f1_despise_black: '/char/xingmi/xingmi_c2_f1_despise_black.png',
-    xingmi_c2_f1_despise_blush: '/char/xingmi/xingmi_c2_f1_despise_blush.png',
-    xingmi_c2_f1_despise_cry: '/char/xingmi/xingmi_c2_f1_despise_cry.png',
-    xingmi_c2_f1_despise_shy: '/char/xingmi/xingmi_c2_f1_despise_shy.png',
-    xingmi_c2_f1_eyes_closed_black:
-      '/char/xingmi/xingmi_c2_f1_eyes_closed_black.png',
-    xingmi_c2_f1_eyes_closed_blush:
-      '/char/xingmi/xingmi_c2_f1_eyes_closed_blush.png',
-    xingmi_c2_f1_eyes_closed_cry:
-      '/char/xingmi/xingmi_c2_f1_eyes_closed_cry.png',
-    xingmi_c2_f1_eyes_closed_shy:
-      '/char/xingmi/xingmi_c2_f1_eyes_closed_shy.png',
-    xingmi_c2_f1_focus_black: '/char/xingmi/xingmi_c2_f1_focus_black.png',
-    xingmi_c2_f1_focus_blush: '/char/xingmi/xingmi_c2_f1_focus_blush.png',
-    xingmi_c2_f1_focus_cry: '/char/xingmi/xingmi_c2_f1_focus_cry.png',
-    xingmi_c2_f1_focus_shy: '/char/xingmi/xingmi_c2_f1_focus_shy.png',
-    xingmi_c2_f1_laugh_open_black:
-      '/char/xingmi/xingmi_c2_f1_laugh_open_black.png',
-    xingmi_c2_f1_laugh_open_blush:
-      '/char/xingmi/xingmi_c2_f1_laugh_open_blush.png',
-    xingmi_c2_f1_laugh_open_cry: '/char/xingmi/xingmi_c2_f1_laugh_open_cry.png',
-    xingmi_c2_f1_laugh_open_shy: '/char/xingmi/xingmi_c2_f1_laugh_open_shy.png',
-    xingmi_c2_f1_not_good_black: '/char/xingmi/xingmi_c2_f1_not_good_black.png',
-    xingmi_c2_f1_not_good_blush: '/char/xingmi/xingmi_c2_f1_not_good_blush.png',
-    xingmi_c2_f1_not_good_cry: '/char/xingmi/xingmi_c2_f1_not_good_cry.png',
-    xingmi_c2_f1_not_good_shy: '/char/xingmi/xingmi_c2_f1_not_good_shy.png',
-    xingmi_c2_f1_oo_black: '/char/xingmi/xingmi_c2_f1_oo_black.png',
-    xingmi_c2_f1_oo_blush: '/char/xingmi/xingmi_c2_f1_oo_blush.png',
-    xingmi_c2_f1_oo_cry: '/char/xingmi/xingmi_c2_f1_oo_cry.png',
-    xingmi_c2_f1_oo_shy: '/char/xingmi/xingmi_c2_f1_oo_shy.png',
-    xingmi_c2_f1_pout_black: '/char/xingmi/xingmi_c2_f1_pout_black.png',
-    xingmi_c2_f1_pout_blush: '/char/xingmi/xingmi_c2_f1_pout_blush.png',
-    xingmi_c2_f1_pout_cry: '/char/xingmi/xingmi_c2_f1_pout_cry.png',
-    xingmi_c2_f1_pout_shy: '/char/xingmi/xingmi_c2_f1_pout_shy.png',
-    xingmi_c2_f1_shy_black: '/char/xingmi/xingmi_c2_f1_shy_black.png',
-    xingmi_c2_f1_shy_blush: '/char/xingmi/xingmi_c2_f1_shy_blush.png',
-    xingmi_c2_f1_shy_cry: '/char/xingmi/xingmi_c2_f1_shy_cry.png',
-    xingmi_c2_f1_shy_shy: '/char/xingmi/xingmi_c2_f1_shy_shy.png',
-    xingmi_c2_f1_sigh_black: '/char/xingmi/xingmi_c2_f1_sigh_black.png',
-    xingmi_c2_f1_sigh_blush: '/char/xingmi/xingmi_c2_f1_sigh_blush.png',
-    xingmi_c2_f1_sigh_cry: '/char/xingmi/xingmi_c2_f1_sigh_cry.png',
-    xingmi_c2_f1_sigh_shy: '/char/xingmi/xingmi_c2_f1_sigh_shy.png',
-    xingmi_c2_f1_smile_close_black:
-      '/char/xingmi/xingmi_c2_f1_smile_close_black.png',
-    xingmi_c2_f1_smile_close_blush:
-      '/char/xingmi/xingmi_c2_f1_smile_close_blush.png',
-    xingmi_c2_f1_smile_close_cry:
-      '/char/xingmi/xingmi_c2_f1_smile_close_cry.png',
-    xingmi_c2_f1_smile_close_shy:
-      '/char/xingmi/xingmi_c2_f1_smile_close_shy.png',
-    xingmi_c2_f1_smile_black: '/char/xingmi/xingmi_c2_f1_smile_black.png',
-    xingmi_c2_f1_smile_blush: '/char/xingmi/xingmi_c2_f1_smile_blush.png',
-    xingmi_c2_f1_smile_cry: '/char/xingmi/xingmi_c2_f1_smile_cry.png',
-    xingmi_c2_f1_smile_shy: '/char/xingmi/xingmi_c2_f1_smile_shy.png',
-    xingmi_c2_f1_surprised_but_black:
-      '/char/xingmi/xingmi_c2_f1_surprised_but_black.png',
-    xingmi_c2_f1_surprised_but_blush:
-      '/char/xingmi/xingmi_c2_f1_surprised_but_blush.png',
-    xingmi_c2_f1_surprised_but_cry:
-      '/char/xingmi/xingmi_c2_f1_surprised_but_cry.png',
-    xingmi_c2_f1_surprised_but_shy:
-      '/char/xingmi/xingmi_c2_f1_surprised_but_shy.png',
-    xingmi_c2_f1_wink_black: '/char/xingmi/xingmi_c2_f1_wink_black.png',
-    xingmi_c2_f1_wink_blush: '/char/xingmi/xingmi_c2_f1_wink_blush.png',
-    xingmi_c2_f1_wink_cry: '/char/xingmi/xingmi_c2_f1_wink_cry.png',
-    xingmi_c2_f1_wink_shy: '/char/xingmi/xingmi_c2_f1_wink_shy.png',
-    xingmi_c2_f2_astonished_black:
-      '/char/xingmi/xingmi_c2_f2_astonished_black.png',
-    xingmi_c2_f2_astonished_blush:
-      '/char/xingmi/xingmi_c2_f2_astonished_blush.png',
-    xingmi_c2_f2_astonished_cry: '/char/xingmi/xingmi_c2_f2_astonished_cry.png',
-    xingmi_c2_f2_astonished_shy: '/char/xingmi/xingmi_c2_f2_astonished_shy.png',
-    xingmi_c2_f2_bewilderment_black:
-      '/char/xingmi/xingmi_c2_f2_bewilderment_black.png',
-    xingmi_c2_f2_bewilderment_blush:
-      '/char/xingmi/xingmi_c2_f2_bewilderment_blush.png',
-    xingmi_c2_f2_bewilderment_cry:
-      '/char/xingmi/xingmi_c2_f2_bewilderment_cry.png',
-    xingmi_c2_f2_bewilderment_shy:
-      '/char/xingmi/xingmi_c2_f2_bewilderment_shy.png',
-    xingmi_c2_f2_black_black: '/char/xingmi/xingmi_c2_f2_black_black.png',
-    xingmi_c2_f2_black_blush: '/char/xingmi/xingmi_c2_f2_black_blush.png',
-    xingmi_c2_f2_black_cry: '/char/xingmi/xingmi_c2_f2_black_cry.png',
-    xingmi_c2_f2_black_shy: '/char/xingmi/xingmi_c2_f2_black_shy.png',
-    xingmi_c2_f2_cachinnation_black:
-      '/char/xingmi/xingmi_c2_f2_cachinnation_black.png',
-    xingmi_c2_f2_cachinnation_blush:
-      '/char/xingmi/xingmi_c2_f2_cachinnation_blush.png',
-    xingmi_c2_f2_cachinnation_cry:
-      '/char/xingmi/xingmi_c2_f2_cachinnation_cry.png',
-    xingmi_c2_f2_cachinnation_shy:
-      '/char/xingmi/xingmi_c2_f2_cachinnation_shy.png',
-    xingmi_c2_f2_calm_black: '/char/xingmi/xingmi_c2_f2_calm_black.png',
-    xingmi_c2_f2_calm_blush: '/char/xingmi/xingmi_c2_f2_calm_blush.png',
-    xingmi_c2_f2_calm_cry: '/char/xingmi/xingmi_c2_f2_calm_cry.png',
-    xingmi_c2_f2_calm_shy: '/char/xingmi/xingmi_c2_f2_calm_shy.png',
-    xingmi_c2_f2_cat_mouth_black:
-      '/char/xingmi/xingmi_c2_f2_cat_mouth_black.png',
-    xingmi_c2_f2_cat_mouth_blush:
-      '/char/xingmi/xingmi_c2_f2_cat_mouth_blush.png',
-    xingmi_c2_f2_cat_mouth_cry: '/char/xingmi/xingmi_c2_f2_cat_mouth_cry.png',
-    xingmi_c2_f2_cat_mouth_shy: '/char/xingmi/xingmi_c2_f2_cat_mouth_shy.png',
-    xingmi_c2_f2_cry_black: '/char/xingmi/xingmi_c2_f2_cry_black.png',
-    xingmi_c2_f2_cry_blush: '/char/xingmi/xingmi_c2_f2_cry_blush.png',
-    xingmi_c2_f2_cry_cry: '/char/xingmi/xingmi_c2_f2_cry_cry.png',
-    xingmi_c2_f2_cry_shy: '/char/xingmi/xingmi_c2_f2_cry_shy.png',
-    xingmi_c2_f2_despise_black: '/char/xingmi/xingmi_c2_f2_despise_black.png',
-    xingmi_c2_f2_despise_blush: '/char/xingmi/xingmi_c2_f2_despise_blush.png',
-    xingmi_c2_f2_despise_cry: '/char/xingmi/xingmi_c2_f2_despise_cry.png',
-    xingmi_c2_f2_despise_shy: '/char/xingmi/xingmi_c2_f2_despise_shy.png',
-    xingmi_c2_f2_eyes_closed_black:
-      '/char/xingmi/xingmi_c2_f2_eyes_closed_black.png',
-    xingmi_c2_f2_eyes_closed_blush:
-      '/char/xingmi/xingmi_c2_f2_eyes_closed_blush.png',
-    xingmi_c2_f2_eyes_closed_cry:
-      '/char/xingmi/xingmi_c2_f2_eyes_closed_cry.png',
-    xingmi_c2_f2_eyes_closed_shy:
-      '/char/xingmi/xingmi_c2_f2_eyes_closed_shy.png',
-    xingmi_c2_f2_focus_black: '/char/xingmi/xingmi_c2_f2_focus_black.png',
-    xingmi_c2_f2_focus_blush: '/char/xingmi/xingmi_c2_f2_focus_blush.png',
-    xingmi_c2_f2_focus_cry: '/char/xingmi/xingmi_c2_f2_focus_cry.png',
-    xingmi_c2_f2_focus_shy: '/char/xingmi/xingmi_c2_f2_focus_shy.png',
-    xingmi_c2_f2_laugh_open_black:
-      '/char/xingmi/xingmi_c2_f2_laugh_open_black.png',
-    xingmi_c2_f2_laugh_open_blush:
-      '/char/xingmi/xingmi_c2_f2_laugh_open_blush.png',
-    xingmi_c2_f2_laugh_open_cry: '/char/xingmi/xingmi_c2_f2_laugh_open_cry.png',
-    xingmi_c2_f2_laugh_open_shy: '/char/xingmi/xingmi_c2_f2_laugh_open_shy.png',
-    xingmi_c2_f2_not_good_black: '/char/xingmi/xingmi_c2_f2_not_good_black.png',
-    xingmi_c2_f2_not_good_blush: '/char/xingmi/xingmi_c2_f2_not_good_blush.png',
-    xingmi_c2_f2_not_good_cry: '/char/xingmi/xingmi_c2_f2_not_good_cry.png',
-    xingmi_c2_f2_not_good_shy: '/char/xingmi/xingmi_c2_f2_not_good_shy.png',
-    xingmi_c2_f2_oo_black: '/char/xingmi/xingmi_c2_f2_oo_black.png',
-    xingmi_c2_f2_oo_blush: '/char/xingmi/xingmi_c2_f2_oo_blush.png',
-    xingmi_c2_f2_oo_cry: '/char/xingmi/xingmi_c2_f2_oo_cry.png',
-    xingmi_c2_f2_oo_shy: '/char/xingmi/xingmi_c2_f2_oo_shy.png',
-    xingmi_c2_f2_pout_black: '/char/xingmi/xingmi_c2_f2_pout_black.png',
-    xingmi_c2_f2_pout_blush: '/char/xingmi/xingmi_c2_f2_pout_blush.png',
-    xingmi_c2_f2_pout_cry: '/char/xingmi/xingmi_c2_f2_pout_cry.png',
-    xingmi_c2_f2_pout_shy: '/char/xingmi/xingmi_c2_f2_pout_shy.png',
-    xingmi_c2_f2_shy_black: '/char/xingmi/xingmi_c2_f2_shy_black.png',
-    xingmi_c2_f2_shy_blush: '/char/xingmi/xingmi_c2_f2_shy_blush.png',
-    xingmi_c2_f2_shy_cry: '/char/xingmi/xingmi_c2_f2_shy_cry.png',
-    xingmi_c2_f2_shy_shy: '/char/xingmi/xingmi_c2_f2_shy_shy.png',
-    xingmi_c2_f2_sigh_black: '/char/xingmi/xingmi_c2_f2_sigh_black.png',
-    xingmi_c2_f2_sigh_blush: '/char/xingmi/xingmi_c2_f2_sigh_blush.png',
-    xingmi_c2_f2_sigh_cry: '/char/xingmi/xingmi_c2_f2_sigh_cry.png',
-    xingmi_c2_f2_sigh_shy: '/char/xingmi/xingmi_c2_f2_sigh_shy.png',
-    xingmi_c2_f2_smile_close_black:
-      '/char/xingmi/xingmi_c2_f2_smile_close_black.png',
-    xingmi_c2_f2_smile_close_blush:
-      '/char/xingmi/xingmi_c2_f2_smile_close_blush.png',
-    xingmi_c2_f2_smile_close_cry:
-      '/char/xingmi/xingmi_c2_f2_smile_close_cry.png',
-    xingmi_c2_f2_smile_close_shy:
-      '/char/xingmi/xingmi_c2_f2_smile_close_shy.png',
-    xingmi_c2_f2_smile_black: '/char/xingmi/xingmi_c2_f2_smile_black.png',
-    xingmi_c2_f2_smile_blush: '/char/xingmi/xingmi_c2_f2_smile_blush.png',
-    xingmi_c2_f2_smile_cry: '/char/xingmi/xingmi_c2_f2_smile_cry.png',
-    xingmi_c2_f2_smile_shy: '/char/xingmi/xingmi_c2_f2_smile_shy.png',
-    xingmi_c2_f2_surprised_but_black:
-      '/char/xingmi/xingmi_c2_f2_surprised_but_black.png',
-    xingmi_c2_f2_surprised_but_blush:
-      '/char/xingmi/xingmi_c2_f2_surprised_but_blush.png',
-    xingmi_c2_f2_surprised_but_cry:
-      '/char/xingmi/xingmi_c2_f2_surprised_but_cry.png',
-    xingmi_c2_f2_surprised_but_shy:
-      '/char/xingmi/xingmi_c2_f2_surprised_but_shy.png',
-    xingmi_c2_f2_wink_black: '/char/xingmi/xingmi_c2_f2_wink_black.png',
-    xingmi_c2_f2_wink_blush: '/char/xingmi/xingmi_c2_f2_wink_blush.png',
-    xingmi_c2_f2_wink_cry: '/char/xingmi/xingmi_c2_f2_wink_cry.png',
-    xingmi_c2_f2_wink_shy: '/char/xingmi/xingmi_c2_f2_wink_shy.png',
-    xingmi_c2_s1_astonished_black:
-      '/char/xingmi/xingmi_c2_s1_astonished_black.png',
-    xingmi_c2_s1_astonished_blush:
-      '/char/xingmi/xingmi_c2_s1_astonished_blush.png',
-    xingmi_c2_s1_astonished_cry: '/char/xingmi/xingmi_c2_s1_astonished_cry.png',
-    xingmi_c2_s1_astonished_shy: '/char/xingmi/xingmi_c2_s1_astonished_shy.png',
-    xingmi_c2_s1_bewilderment_black:
-      '/char/xingmi/xingmi_c2_s1_bewilderment_black.png',
-    xingmi_c2_s1_bewilderment_blush:
-      '/char/xingmi/xingmi_c2_s1_bewilderment_blush.png',
-    xingmi_c2_s1_bewilderment_cry:
-      '/char/xingmi/xingmi_c2_s1_bewilderment_cry.png',
-    xingmi_c2_s1_bewilderment_shy:
-      '/char/xingmi/xingmi_c2_s1_bewilderment_shy.png',
-    xingmi_c2_s1_black_black: '/char/xingmi/xingmi_c2_s1_black_black.png',
-    xingmi_c2_s1_black_blush: '/char/xingmi/xingmi_c2_s1_black_blush.png',
-    xingmi_c2_s1_black_cry: '/char/xingmi/xingmi_c2_s1_black_cry.png',
-    xingmi_c2_s1_black_shy: '/char/xingmi/xingmi_c2_s1_black_shy.png',
-    xingmi_c2_s1_cachinnation_black:
-      '/char/xingmi/xingmi_c2_s1_cachinnation_black.png',
-    xingmi_c2_s1_cachinnation_blush:
-      '/char/xingmi/xingmi_c2_s1_cachinnation_blush.png',
-    xingmi_c2_s1_cachinnation_cry:
-      '/char/xingmi/xingmi_c2_s1_cachinnation_cry.png',
-    xingmi_c2_s1_cachinnation_shy:
-      '/char/xingmi/xingmi_c2_s1_cachinnation_shy.png',
-    xingmi_c2_s1_calm_black: '/char/xingmi/xingmi_c2_s1_calm_black.png',
-    xingmi_c2_s1_calm_blush: '/char/xingmi/xingmi_c2_s1_calm_blush.png',
-    xingmi_c2_s1_calm_cry: '/char/xingmi/xingmi_c2_s1_calm_cry.png',
-    xingmi_c2_s1_calm_shy: '/char/xingmi/xingmi_c2_s1_calm_shy.png',
-    xingmi_c2_s1_cat_mouth_black:
-      '/char/xingmi/xingmi_c2_s1_cat_mouth_black.png',
-    xingmi_c2_s1_cat_mouth_blush:
-      '/char/xingmi/xingmi_c2_s1_cat_mouth_blush.png',
-    xingmi_c2_s1_cat_mouth_cry: '/char/xingmi/xingmi_c2_s1_cat_mouth_cry.png',
-    xingmi_c2_s1_cat_mouth_shy: '/char/xingmi/xingmi_c2_s1_cat_mouth_shy.png',
-    xingmi_c2_s1_cry_black: '/char/xingmi/xingmi_c2_s1_cry_black.png',
-    xingmi_c2_s1_cry_blush: '/char/xingmi/xingmi_c2_s1_cry_blush.png',
-    xingmi_c2_s1_cry_cry: '/char/xingmi/xingmi_c2_s1_cry_cry.png',
-    xingmi_c2_s1_cry_shy: '/char/xingmi/xingmi_c2_s1_cry_shy.png',
-    xingmi_c2_s1_despise_black: '/char/xingmi/xingmi_c2_s1_despise_black.png',
-    xingmi_c2_s1_despise_blush: '/char/xingmi/xingmi_c2_s1_despise_blush.png',
-    xingmi_c2_s1_despise_cry: '/char/xingmi/xingmi_c2_s1_despise_cry.png',
-    xingmi_c2_s1_despise_shy: '/char/xingmi/xingmi_c2_s1_despise_shy.png',
-    xingmi_c2_s1_eyes_closed_black:
-      '/char/xingmi/xingmi_c2_s1_eyes_closed_black.png',
-    xingmi_c2_s1_eyes_closed_blush:
-      '/char/xingmi/xingmi_c2_s1_eyes_closed_blush.png',
-    xingmi_c2_s1_eyes_closed_cry:
-      '/char/xingmi/xingmi_c2_s1_eyes_closed_cry.png',
-    xingmi_c2_s1_eyes_closed_shy:
-      '/char/xingmi/xingmi_c2_s1_eyes_closed_shy.png',
-    xingmi_c2_s1_focus_black: '/char/xingmi/xingmi_c2_s1_focus_black.png',
-    xingmi_c2_s1_focus_blush: '/char/xingmi/xingmi_c2_s1_focus_blush.png',
-    xingmi_c2_s1_focus_cry: '/char/xingmi/xingmi_c2_s1_focus_cry.png',
-    xingmi_c2_s1_focus_shy: '/char/xingmi/xingmi_c2_s1_focus_shy.png',
-    xingmi_c2_s1_laugh_open_black:
-      '/char/xingmi/xingmi_c2_s1_laugh_open_black.png',
-    xingmi_c2_s1_laugh_open_blush:
-      '/char/xingmi/xingmi_c2_s1_laugh_open_blush.png',
-    xingmi_c2_s1_laugh_open_cry: '/char/xingmi/xingmi_c2_s1_laugh_open_cry.png',
-    xingmi_c2_s1_laugh_open_shy: '/char/xingmi/xingmi_c2_s1_laugh_open_shy.png',
-    xingmi_c2_s1_not_good_black: '/char/xingmi/xingmi_c2_s1_not_good_black.png',
-    xingmi_c2_s1_not_good_blush: '/char/xingmi/xingmi_c2_s1_not_good_blush.png',
-    xingmi_c2_s1_not_good_cry: '/char/xingmi/xingmi_c2_s1_not_good_cry.png',
-    xingmi_c2_s1_not_good_shy: '/char/xingmi/xingmi_c2_s1_not_good_shy.png',
-    xingmi_c2_s1_oo_black: '/char/xingmi/xingmi_c2_s1_oo_black.png',
-    xingmi_c2_s1_oo_blush: '/char/xingmi/xingmi_c2_s1_oo_blush.png',
-    xingmi_c2_s1_oo_cry: '/char/xingmi/xingmi_c2_s1_oo_cry.png',
-    xingmi_c2_s1_oo_shy: '/char/xingmi/xingmi_c2_s1_oo_shy.png',
-    xingmi_c2_s1_pout_black: '/char/xingmi/xingmi_c2_s1_pout_black.png',
-    xingmi_c2_s1_pout_blush: '/char/xingmi/xingmi_c2_s1_pout_blush.png',
-    xingmi_c2_s1_pout_cry: '/char/xingmi/xingmi_c2_s1_pout_cry.png',
-    xingmi_c2_s1_pout_shy: '/char/xingmi/xingmi_c2_s1_pout_shy.png',
-    xingmi_c2_s1_shy_black: '/char/xingmi/xingmi_c2_s1_shy_black.png',
-    xingmi_c2_s1_shy_blush: '/char/xingmi/xingmi_c2_s1_shy_blush.png',
-    xingmi_c2_s1_shy_cry: '/char/xingmi/xingmi_c2_s1_shy_cry.png',
-    xingmi_c2_s1_shy_shy: '/char/xingmi/xingmi_c2_s1_shy_shy.png',
-    xingmi_c2_s1_sigh_black: '/char/xingmi/xingmi_c2_s1_sigh_black.png',
-    xingmi_c2_s1_sigh_blush: '/char/xingmi/xingmi_c2_s1_sigh_blush.png',
-    xingmi_c2_s1_sigh_cry: '/char/xingmi/xingmi_c2_s1_sigh_cry.png',
-    xingmi_c2_s1_sigh_shy: '/char/xingmi/xingmi_c2_s1_sigh_shy.png',
-    xingmi_c2_s1_smile_close_black:
-      '/char/xingmi/xingmi_c2_s1_smile_close_black.png',
-    xingmi_c2_s1_smile_close_blush:
-      '/char/xingmi/xingmi_c2_s1_smile_close_blush.png',
-    xingmi_c2_s1_smile_close_cry:
-      '/char/xingmi/xingmi_c2_s1_smile_close_cry.png',
-    xingmi_c2_s1_smile_close_shy:
-      '/char/xingmi/xingmi_c2_s1_smile_close_shy.png',
-    xingmi_c2_s1_smile_black: '/char/xingmi/xingmi_c2_s1_smile_black.png',
-    xingmi_c2_s1_smile_blush: '/char/xingmi/xingmi_c2_s1_smile_blush.png',
-    xingmi_c2_s1_smile_cry: '/char/xingmi/xingmi_c2_s1_smile_cry.png',
-    xingmi_c2_s1_smile_shy: '/char/xingmi/xingmi_c2_s1_smile_shy.png',
-    xingmi_c2_s1_surprised_but_black:
-      '/char/xingmi/xingmi_c2_s1_surprised_but_black.png',
-    xingmi_c2_s1_surprised_but_blush:
-      '/char/xingmi/xingmi_c2_s1_surprised_but_blush.png',
-    xingmi_c2_s1_surprised_but_cry:
-      '/char/xingmi/xingmi_c2_s1_surprised_but_cry.png',
-    xingmi_c2_s1_surprised_but_shy:
-      '/char/xingmi/xingmi_c2_s1_surprised_but_shy.png',
-    xingmi_c2_s1_wink_black: '/char/xingmi/xingmi_c2_s1_wink_black.png',
-    xingmi_c2_s1_wink_blush: '/char/xingmi/xingmi_c2_s1_wink_blush.png',
-    xingmi_c2_s1_wink_cry: '/char/xingmi/xingmi_c2_s1_wink_cry.png',
-    xingmi_c2_s1_wink_shy: '/char/xingmi/xingmi_c2_s1_wink_shy.png',
+    xingmi_clothes1_front1_clothes:
+      '/char/xingmi/layers/xingmi_clothes1_front1_clothes.png',
+    xingmi_clothes1_front1_face_astonished:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_astonished.png',
+    xingmi_clothes1_front1_face_bewilderment:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_bewilderment.png',
+    xingmi_clothes1_front1_face_black:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_black.png',
+    xingmi_clothes1_front1_face_cachinnation:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_cachinnation.png',
+    xingmi_clothes1_front1_face_calm:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_calm.png',
+    xingmi_clothes1_front1_face_cat_mouth:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_cat_mouth.png',
+    xingmi_clothes1_front1_face_cry:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_cry.png',
+    xingmi_clothes1_front1_face_despise:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_despise.png',
+    xingmi_clothes1_front1_face_eyes_closed:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_eyes_closed.png',
+    xingmi_clothes1_front1_face_focus:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_focus.png',
+    xingmi_clothes1_front1_face_laugh_open:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_laugh_open.png',
+    xingmi_clothes1_front1_face_not_good:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_not_good.png',
+    xingmi_clothes1_front1_face_oo:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_oo.png',
+    xingmi_clothes1_front1_face_pout:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_pout.png',
+    xingmi_clothes1_front1_face_shy:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_shy.png',
+    xingmi_clothes1_front1_face_sigh:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_sigh.png',
+    xingmi_clothes1_front1_face_smile:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_smile.png',
+    xingmi_clothes1_front1_face_smile_close:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_smile_close.png',
+    xingmi_clothes1_front1_face_surprised_but:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_surprised_but.png',
+    xingmi_clothes1_front1_face_wink:
+      '/char/xingmi/layers/xingmi_clothes1_front1_face_wink.png',
+    xingmi_clothes1_front1_skin_black:
+      '/char/xingmi/layers/xingmi_clothes1_front1_skin_black.png',
+    xingmi_clothes1_front1_skin_blush:
+      '/char/xingmi/layers/xingmi_clothes1_front1_skin_blush.png',
+    xingmi_clothes1_front1_skin_cry:
+      '/char/xingmi/layers/xingmi_clothes1_front1_skin_cry.png',
+    xingmi_clothes1_front1_skin_shy:
+      '/char/xingmi/layers/xingmi_clothes1_front1_skin_shy.png',
+    xingmi_clothes2_front1_clothes:
+      '/char/xingmi/layers/xingmi_clothes2_front1_clothes.png',
+    xingmi_clothes2_front1_face_astonished:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_astonished.png',
+    xingmi_clothes2_front1_face_bewilderment:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_bewilderment.png',
+    xingmi_clothes2_front1_face_black:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_black.png',
+    xingmi_clothes2_front1_face_cachinnation:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_cachinnation.png',
+    xingmi_clothes2_front1_face_calm:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_calm.png',
+    xingmi_clothes2_front1_face_cat_mouth:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_cat_mouth.png',
+    xingmi_clothes2_front1_face_cry:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_cry.png',
+    xingmi_clothes2_front1_face_despise:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_despise.png',
+    xingmi_clothes2_front1_face_eyes_closed:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_eyes_closed.png',
+    xingmi_clothes2_front1_face_focus:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_focus.png',
+    xingmi_clothes2_front1_face_laugh_open:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_laugh_open.png',
+    xingmi_clothes2_front1_face_not_good:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_not_good.png',
+    xingmi_clothes2_front1_face_oo:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_oo.png',
+    xingmi_clothes2_front1_face_pout:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_pout.png',
+    xingmi_clothes2_front1_face_shy:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_shy.png',
+    xingmi_clothes2_front1_face_sigh:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_sigh.png',
+    xingmi_clothes2_front1_face_smile:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_smile.png',
+    xingmi_clothes2_front1_face_smile_close:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_smile_close.png',
+    xingmi_clothes2_front1_face_surprised_but:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_surprised_but.png',
+    xingmi_clothes2_front1_face_wink:
+      '/char/xingmi/layers/xingmi_clothes2_front1_face_wink.png',
+    xingmi_clothes2_front1_skin_black:
+      '/char/xingmi/layers/xingmi_clothes2_front1_skin_black.png',
+    xingmi_clothes2_front1_skin_blush:
+      '/char/xingmi/layers/xingmi_clothes2_front1_skin_blush.png',
+    xingmi_clothes2_front1_skin_cry:
+      '/char/xingmi/layers/xingmi_clothes2_front1_skin_cry.png',
+    xingmi_clothes2_front1_skin_shy:
+      '/char/xingmi/layers/xingmi_clothes2_front1_skin_shy.png',
   },
   audio: {
     amatsubu: '/bgm/amatsubu.mp3',

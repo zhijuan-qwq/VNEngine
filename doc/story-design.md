@@ -257,10 +257,16 @@
 | ontama_taisetsunayakusoku（珍贵的约定） | True End 烟花段（全篇点题曲）        |
 | sundasora（澄空）                       | True End 清晨尾声                    |
 
-### 8.3 立绘差分约定（480 张全量注册）
+### 8.3 立绘约定（分层素材）
 
-- 命名：`xingmi_<c1|c2>_<f1|f2|s1>_<表情>_<black|blush|shy|cry>`
-  - 服装：c1=魔女装 / c2=便服；姿态：f1=站立（对话默认）/ f2=持杖（施法·噤声）/ s1=侧身合十（羞涩·期待）；skin：black=无差分（默认）/ blush=大红晕 / shy=微红晕 / cry=泪痕。
+- 素材按层导出：`xingmi_<clothes1|clothes2>_front1_<clothes|face_<表情>|skin_<black|blush|shy|cry>>.png`，放在 `public/char/xingmi/layers/`。
+- 合成顺序自下而上：skin → clothes → face。素材里的 `skin_black` 是「无差分」肤色（沿用旧合成图的 `_black` 后缀命名），在剧本与声明里写作 `normal`；默认肤色取 `blush`。面部的大片阴影来自 face 组的 `black`（黑线表情），衣服自带的帽檐阴影属于衣服本身，不是差分。
+- 脚本用 `@layeredImage xingmi` 声明三个组，组内变体带服装前缀（`c1_*` / `c2_*`）：不同服装的 face/skin 素材不共用，换装时三组一起换。
+  - clothes：c1=魔女装 / c2=便服。
+  - skin：blush=默认（脸红，素材 `skin_blush`）/ normal=无差分（素材 `skin_black`）/ shy=微红晕 / cry=泪痕。
+  - face：下表 20 种表情，默认 smile；其中 black=黑线，`black` 只用于这个表情。
+- 当前剧本只用站立（front1）；姿态 f2=持杖、s1=侧身合十还没有分层素材，后续启用时补图并在声明里加变体。
+- 图层必须同尺寸，且按显示尺寸导出（约 628×1144）：所有图层在载入剧本时一次性预加载，2500px 级母版会吃满显存。
 - 20 表情的中文语义与主要用途：
 
 | 表情                      | 用途                   | 表情                    | 用途                  |
@@ -282,7 +288,7 @@
 4. **无 SE / 环境音 / 语音资源**：剧本中的【SE 拟音】标注**落地时跳过不转换**；不使用 `@playSe` / `@playAmbient` / `@playVoice` / `voice=`；氛围靠 BGM 选择与 `[pause]` 节奏。
 5. 特效仅用已实现的 `@rain` / `@snow`（冬季过场）/ `@flash` / `@shake` / `@stopEffect`；转场用 `fade`/`slideL`/`slideR`/`zoom`。
 6. 富文本仅用 `[pause=N]`、`[i]`（心声斜体）、少量 `[color]`；`{$var}` 不用于正文。
-7. 立绘资源经 manifest 以 `xingmi_*` 命名注册（480 项，脚本生成 manifest，不手写）；背景 41 项、BGM 27 项。
+7. 立绘资源经 manifest 注册：分层图层 50 项（`xingmi_*`），背景 41 项、BGM 27 项；manifest 由 `scripts/setup-assets.mjs` 生成，不手写。
 8. 暂不做标题画面：`main.ts` 配置 assets + scripts 后直接进剧本（如需要标题画面，属落地阶段增量，另行确认）。
 
 ## 10. 已确认事项（2026-10-24）

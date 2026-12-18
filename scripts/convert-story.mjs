@@ -17,6 +17,7 @@ const EXPRESSIONS = {
   大笑: ['cachinnation', null],
   张口笑: ['laugh_open', null],
   眨眼: ['wink', null],
+  wink: ['wink', null], // 剧本里偶尔直接写表情 id
   喵嘴: ['cat_mouth', null],
   平静: ['calm', null],
   认真: ['focus', null],
@@ -41,6 +42,72 @@ const POSES = { 站立: 'f1', 持杖: 'f2', 侧身: 's1' };
 
 // 解析立绘/表情的角色 id 与资源前缀。
 const CHAR_ID = 'xingmi';
+
+// 分层立绘：当前剧本只使用 front1 站立姿势，图层从下到上为 skin → clothes → face。
+// 素材把「无差分」肤色命名为 skin_black（历史命名），这里统一映射为 normal，
+// 以免和 face 组的 black（黑线表情）混淆。
+const LAYERED_OUTFITS = ['c1', 'c2'];
+const LAYERED_SKINS = [
+  ['normal', 'black'],
+  ['blush', 'blush'],
+  ['cry', 'cry'],
+  ['shy', 'shy'],
+];
+const LAYERED_FACES = [
+  'astonished',
+  'bewilderment',
+  'black',
+  'cachinnation',
+  'calm',
+  'cat_mouth',
+  'cry',
+  'despise',
+  'eyes_closed',
+  'focus',
+  'laugh_open',
+  'not_good',
+  'oo',
+  'pout',
+  'shy',
+  'sigh',
+  'smile',
+  'smile_close',
+  'surprised_but',
+  'wink',
+];
+const LAYERED_DIR = { c1: 'clothes1', c2: 'clothes2' };
+const LAYERED_POSE = 'front1';
+
+function layerAsset(outfit, part, variant) {
+  const suffix = variant ? `_${variant}` : '';
+  return `xingmi_${LAYERED_DIR[outfit]}_${LAYERED_POSE}_${part}${suffix}`;
+}
+
+/** 生成 @layeredImage 声明，组顺序即叠加顺序。 */
+function layeredImageBlock() {
+  const lines = [`@layeredImage ${CHAR_ID}`];
+  lines.push('  group skin default=c1_blush');
+  for (const outfit of LAYERED_OUTFITS) {
+    for (const [variant, assetSkin] of LAYERED_SKINS) {
+      lines.push(
+        `    ${outfit}_${variant} ${layerAsset(outfit, 'skin', assetSkin)}`,
+      );
+    }
+  }
+  lines.push('  group clothes default=c1');
+  for (const outfit of LAYERED_OUTFITS) {
+    lines.push(`    ${outfit} ${layerAsset(outfit, 'clothes')}`);
+  }
+  lines.push('  group face default=c1_smile');
+  for (const outfit of LAYERED_OUTFITS) {
+    for (const face of LAYERED_FACES) {
+      lines.push(`    ${outfit}_${face} ${layerAsset(outfit, 'face', face)}`);
+    }
+  }
+  lines.push('@endlayeredImage');
+  lines.push('');
+  return lines;
+}
 
 // 选项元数据：按钮文本、好感度、flag，以及（终章 5-1）直接跳转的结局标签。
 const CHOICES = {
@@ -97,13 +164,37 @@ const sprite = {
   clothes: 'c1',
   pose: 'f1',
   expr: 'smile',
-  skin: 'black',
+  skin: 'blush',
   visible: false,
+  // 上一次真正写进 @show/@sprite 的图层组合，用来只输出变化的组
+  emitted: null,
 };
 
-// @show/@sprite 的 sprite 名不含角色前缀（解析链自动拼 xingmi_）。
-function spriteId() {
-  return `${sprite.clothes}_${sprite.pose}_${sprite.expr}_${sprite.skin}`;
+/** 当前目标图层组合；变体名带服装前缀，避免换装后误用另一套素材。 */
+function layerState() {
+  if (sprite.pose !== 'f1') {
+    throw new Error(
+      `Layered image only provides the front1 pose; got "${sprite.pose}".`,
+    );
+  }
+  return {
+    clothes: sprite.clothes,
+    skin: `${sprite.clothes}_${sprite.skin}`,
+    face: `${sprite.clothes}_${sprite.expr}`,
+  };
+}
+
+function formatLayers(layers) {
+  return `clothes=${layers.clothes} skin=${layers.skin} face=${layers.face}`;
+}
+
+/** 换装会同时替换 skin/face 素材，因此衣服变化时三组一起写。 */
+function changedLayerArgs(previous, next) {
+  if (previous.clothes !== next.clothes) return formatLayers(next);
+  const args = [];
+  if (previous.skin !== next.skin) args.push(`skin=${next.skin}`);
+  if (previous.face !== next.face) args.push(`face=${next.face}`);
+  return args.length > 0 ? args.join(' ') : `face=${next.face}`;
 }
 
 // 剧本 md 里的 BGM 简称 → 实际文件名（去扩展名）。
@@ -158,14 +249,20 @@ function applyTokens(tokens) {
 
 /** 把星弥的当前状态落到命令上：未显示 → @show，已显示 → @sprite。 */
 function syncSprite(out) {
+  const layers = layerState();
   if (!sprite.visible) {
     sprite.visible = true;
     out.push(
-      `@show ${CHAR_ID} center sprite=${spriteId()} transition=fade duration=500ms`,
+      `@show ${CHAR_ID} center ${formatLayers(layers)} transition=fade duration=500ms`,
     );
   } else {
-    out.push(`@sprite ${CHAR_ID} ${spriteId()} fade 300ms`);
+    const args =
+      forceResync || !sprite.emitted
+        ? formatLayers(layers)
+        : changedLayerArgs(sprite.emitted, layers);
+    out.push(`@sprite ${CHAR_ID} ${args} fade 300ms`);
   }
+  sprite.emitted = layers;
   forceResync = false;
 }
 
@@ -222,6 +319,7 @@ const vns = [
   '@author VNEngine',
   '@version 1.0',
   '',
+  ...layeredImageBlock(),
   '@label start',
   '@set $affection 0',
   '',
@@ -245,6 +343,9 @@ function flushChoice() {
   }
   const base = `c${pending.key.replace('-', '_')}`;
   const direct = meta.every((m) => m.goto); // 5-1：选项直接跳结局
+  // 快照取在分支体力行之前：标记与 A./B. 之间可能还夹着场景/立绘行，
+  // 那些行是三条分支共用的，运行时状态以它们执行完为准。
+  const snapshot = snapshotSprite();
   vns.push('@choice');
   for (let k = 0; k < meta.length; k += 1) {
     vns.push(
@@ -257,13 +358,13 @@ function flushChoice() {
       vns.push(`@label ${base}_${'abc'[k]}`);
       if (meta[k].affection) vns.push(`@add $affection ${meta[k].affection}`);
       if (meta[k].flag) vns.push(`@flag ${meta[k].flag}`);
-      restoreSprite(pending.snapshot);
+      restoreSprite(snapshot);
       emitBody(vns, pending.options[k].body, true);
       vns.push(`@jump ${base}_end`);
     }
     vns.push(`@label ${base}_end`);
   }
-  restoreSprite(pending.snapshot);
+  restoreSprite(snapshot);
   forceResync = true;
   pending = null;
 }
@@ -277,20 +378,22 @@ function flushFlagBranch() {
   counter += 1;
   const a = `fb${counter}_a`;
   const b = `fb${counter}_b`;
+  // 同选项分支：快照取在分支体之前，覆盖标记后、A./B. 前的共用行。
+  const snapshot = snapshotSprite();
   vns.push(`@if ?${pending.flag}`);
   vns.push(`  @jump ${a}`);
   vns.push('@else');
   vns.push(`  @jump ${b}`);
   vns.push('@endif');
   vns.push(`@label ${a}`);
-  restoreSprite(pending.snapshot);
+  restoreSprite(snapshot);
   emitBody(vns, pending.options[0].body, false);
   vns.push(`@jump fb${counter}_end`);
   vns.push(`@label ${b}`);
-  restoreSprite(pending.snapshot);
+  restoreSprite(snapshot);
   emitBody(vns, pending.options[1].body, false);
   vns.push(`@label fb${counter}_end`);
-  restoreSprite(pending.snapshot);
+  restoreSprite(snapshot);
   forceResync = true;
   pending = null;
 }
@@ -341,7 +444,6 @@ function processMarker(content) {
       key: choiceHead[1],
       options: [],
       phase: 'wait',
-      snapshot: snapshotSprite(),
     };
     return;
   }
@@ -357,7 +459,6 @@ function processMarker(content) {
       flag: flagHead[1],
       options: [],
       phase: 'wait',
-      snapshot: snapshotSprite(),
     };
     return;
   }
