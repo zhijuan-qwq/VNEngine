@@ -3,7 +3,7 @@
 ## 一、设计目标
 
 - **高性能**：基于 PixiJS v8（WebGL/WebGPU）渲染，利用 GPU 批渲染与纹理缓存替代逐帧 Canvas 2D 绘制，稳定 60fps
-- **高可扩展**：命令注册制 + 插件系统 + 中间件管线，新功能以插件形式接入
+- **高可扩展**：命令注册制 + 事件总线 + 插件系统，新功能以插件形式接入
 - **解耦**：事件总线驱动模块间通信，各系统独立可测试
 - **易用**：声明式脚本语法，可视化编辑友好
 
@@ -65,21 +65,26 @@ Game
 ├── input: InputManager | null       // 输入分发（pixi 指针事件 → input:* 事件）
 ├── ui: UIManager | null             // UI 门面（对话核心 + 快捷栏 + 三个全屏页 + 确认弹窗）
 ├── script: ScriptEngine             // 脚本引擎
+├── layeredImages: LayeredImageRegistry // @layeredImage 声明注册表（Renderer 与 ScriptEngine 共享）
 ├── audio: AudioManager              // 音频管理
 ├── resource: ResourceManager        // 资源管理
 ├── plugins: PluginManager           // 插件管理
 ├── variableStore: VariableStore     // 变量与旗标存储
 ├── settings: SettingsManager        // 设置子系统（全局独立持久化 + game:settings 广播）
-├── save: ISaveManager | null        // 存档管理器（可缺省为 null）
+├── save: ISaveManager | null        // 存档管理器（注入工厂可返回 null）
 │
+├── status: GameStatus               // 'uninitialized' | 'ready' | 'running' | 'paused'
+├── engine: VNEngine                 // 运行时门面（子系统 / 插件共享）
 ├── async init(config: GameConfig): Promise<void>  // 初始化引擎（详见下方 init 流程）
 ├── start(): void                    // 启动游戏循环（app.ticker.start()）
 ├── pause(): void                    // 暂停
 ├── resume(): void                   // 恢复
 ├── destroy(): void                  // 销毁（清理资源、停止 ticker）
-├── loadScript(url: string): void    // 运行时动态加载脚本（章节切换等）
-├── save(slot: number): void         // 存档
-└── load(slot: number): void         // 读档
+├── async loadScript(id: string): Promise<void>    // 运行时动态加载脚本并交给 ScriptEngine 执行
+├── async saveSlot(slot: number, thumbnail?: string): Promise<void> // 存档
+├── async loadSlot(slot: number): Promise<void>    // 读档
+├── saveGame(slot: number, thumbnail?: string): void // 同步门面：转发 saveSlot，异常打日志
+└── loadGame(slot: number): void                     // 同步门面：转发 loadSlot，异常打日志
 ```
 
 **生命周期状态机：**
@@ -105,56 +110,58 @@ uninitialized ──(init)──→ ready ──(start)──→ running
 1. 创建 EventBus，并订阅 game:settings（全屏生效）
 2. 创建 VariableStore
 3. 创建 ResourceManager(eventBus, config.assets)
-4. 创建 SettingsManager({ bus: eventBus, storage })  // 从独立键恢复设置，广播 game:settings
-5. new Application() → await app.init({ width, height, resolution, autoDensity, ... })
-   并将 app.canvas 挂载到容器
-6. 创建 Renderer({ stage: app.stage, eventBus, resource, width, height, scaleMode })
+4. 创建 LayeredImageRegistry（Renderer 与 ScriptEngine 共享同一实例）
+5. 创建 SettingsManager({ bus: eventBus, storage })  // 从独立键恢复设置，广播 game:settings
+   并订阅 fullscreenchange（外部退出全屏时回写 settings.fullscreen 并调度视口重测）
+6. new Application() → await app.init({ canvas, width, height, autoDensity: true, resolution })
+   若未传 config.canvas，将 app.canvas 挂到 #app
+7. 创建 Renderer({ stage: app.stage, eventBus, resource, width, height, scaleMode, layeredImages })
                                               // 构建 sceneRoot（ScaleManager 目标）→ viewport(mask) → LayerStack，
                                               // 以及屏幕空间 uiLayer；订阅 bg/character/effect 事件
-6a. 若 config.responsive !== false：测量 canvas 宿主尺寸，
+7a. 若 responsive 为真（config.responsive ?? config.canvas === undefined）：测量 canvas 宿主尺寸，
     调用 app.renderer.resize(cssW, cssH, dpr) + renderer.resize({ width, height })
     应用画布尺寸与场景缩放，随后注册视口监听（resize/orientation/ResizeObserver/DPR/fullscreenchange）
-7. 创建 InputManager(eventBus, { width, height, toLogical, isTypewriterBusy })
+8. 创建 InputManager(eventBus, { width, height, toLogical, isTypewriterBusy })
                                               // width/height 为逻辑分辨率 config.width/height；
                                               // toLogical 委托 renderer.toLogical；isTypewriterBusy 惰性读取 ui.isBusy()
-8. 创建 AudioManager(eventBus)
-9. 创建 SaveManager({ storage })              // 无可写存储时工厂返回 null
-10. 创建 UIManager(eventBus, { width, height, autoTick: false, resolveVar, settingsMenu })
+9. 创建 AudioManager(eventBus, maxSeTracks, resource) // 默认工厂 maxSeTracks = DEFAULT_MAX_SE_TRACKS(8)
+10. 创建 SaveManager({ storage })              // 默认工厂始终返回实例；注入工厂可返回 null
+11. 创建 UIManager(eventBus, { width, height, autoTick: false, theme, resolveVar, settingsMenu, saveLoadMenu, captureThumbnail })
    → renderer.getUILayer().addChild(ui.root) // UI 根挂到屏幕空间 uiLayer
    → input.setUIRoot(ui.root)                 // 命中层作为 ui.root 的首个子节点（最底层）
    → 若 responsive 且已测得视口：syncUILayout(lastViewport)
      // renderer.getSceneFrame() 给画面矩形；ui.resize(viewport, frame) 返回虚拟尺寸，
      // 再 input.setSize(虚拟宽, 虚拟高)
-11. 创建 ScriptEngine(eventBus, variableStore)
-12. 创建 PluginManager(eventBus)
-13. 注册 config.plugins → PluginManager.loadAll()
-14. 创建 Updater([renderer, scriptEngine, audioManager, pluginManager, ui])，内部 app.ticker.add(...)
-15. 预加载 config.scripts → resourceManager.loadScript(id) → scriptEngine.load(id, script)
+12. 创建 ScriptEngine(engine, variableStore, layeredImages)
+13. 创建 PluginManager(engine) → loadAll(config.plugins ?? [])
+14. 创建 Updater({ app, eventBus, updatables: [renderer, script, audio, plugins, ui?], fps })，内部 app.ticker.add(...)
+15. 预加载 config.scripts：逐个 resourceManager.loadScript(id)；仅首个脚本送入 scriptEngine.load(id, script)
 16. settings.emitAll()                        // 各子系统已就绪，推送初始设置使其应用当前值
-17. 发射 game:init 事件
+17. 状态置为 ready，发射 game:init 事件
 ```
 
-依赖规则：EventBus 最先创建；VariableStore 在 ScriptEngine 之前创建；SettingsManager 先于消费它的音频/UI 创建（后者的 `settingsMenu` 直接以它为 controller）；`Application.init` 异步完成、`app.*` 就绪后才能构建 LayerStack 与 InputManager；InputManager 依赖 `renderer.toLogical`、UIManager 依赖 renderer 的屏幕空间 `uiLayer`，故二者在 Renderer 之后创建；Updater 最后创建，接收 `Updatable[]`（UI 以 `autoTick: false` 交由 Updater 驱动，避免双重循环）。
+依赖规则：EventBus 最先创建；VariableStore 在 ScriptEngine 之前创建；LayeredImageRegistry 在 Renderer 与 ScriptEngine 之前创建并共享；SettingsManager 先于消费它的音频/UI 创建（后者的 `settingsMenu` 直接以它为 controller）；`Application.init` 异步完成、`app.*` 就绪后才能构建 LayerStack 与 InputManager；InputManager 依赖 `renderer.toLogical`，AudioManager 依赖 ResourceManager 的音频缓存/加载，UIManager 依赖 renderer 的屏幕空间 `uiLayer`，故它们在 Renderer 之后创建；Updater 在插件安装后创建，接收 `Updatable[]`（UI 以 `autoTick: false` 交由 Updater 驱动，避免双重循环）。
 
 视口监听在 Renderer 之后、Input/UI 之前建立：此时 `app.canvas`、`ScaleManager` 已就绪，场景缩放先于首帧应用；UI 创建晚于首次测量，因此在挂载后用同一尺寸补一次 `ui.resize` / `input.setSize`（`lastViewport` 去重不会自动触发），首帧即可拿到正确的屏幕空间布局。
 
-**destroy 顺序：** 先解除视口/全屏监听并退订 `game:settings`，随后 `updater → ui → input → renderer → audio → resource → app`。UI 与输入先在渲染器之前销毁，因为 `Renderer.destroy()` 会以 `{ children: true }` 连带销毁 `sceneRoot` 与 `uiLayer` 两个根。若 `init` 中途失败（状态仍为 `uninitialized`），`destroy` 只释放已创建的 app/canvas 与监听，不触碰未初始化的子系统（重复调用也不会重复销毁 app）。
+**destroy 顺序：** 先解除视口/全屏监听并退订 `game:settings`，随后发射 `game:destroy`，再按 `updater → ui → input → renderer → audio → resource.clear() → layeredImages.clear() → app` 清理，最后把 `input/ui/save` 置空并回到 `uninitialized`。UI 与输入先在渲染器之前销毁，因为 `Renderer.destroy()` 会以 `{ children: true }` 连带销毁 `sceneRoot` 与 `uiLayer` 两个根。若 `init` 中途失败（状态仍为 `uninitialized`），`destroy` 只释放已创建的 app/canvas 与监听，不触碰未初始化的子系统（重复调用也不会重复销毁 app）。
 
 **GameConfig 结构：**
 
 ```ts
 interface GameConfig {
-  canvas?: HTMLCanvasElement; // 可选；缺省时由 PixiJS 自行创建并挂载
+  canvas?: HTMLCanvasElement; // 可选；缺省时由 PixiJS 自行创建并挂载到 #app
   width: number; // 逻辑/设计分辨率宽度 (如 1280)，运行期不随视口变化
   height: number; // 逻辑/设计分辨率高度 (如 720)，运行期不随视口变化
   scaleMode: 'fit' | 'stretch' | 'fixed';
   //   fit   — 保持宽高比缩放至容器内（letterbox）
   //   stretch — 拉伸填充整个容器（可能变形）
   //   fixed — 不缩放，居中显示（原始分辨率）
-  fps: number; // 目标帧率，默认 60。低于刷新率时跳帧渲染，逻辑仍以固定频率更新
-  scripts: string[]; // 启动时预加载的脚本列表
-  assets: AssetManifest; // 资源清单，init 阶段自动加载
-  plugins: Plugin[]; // 插件列表
+  fps: number; // 目标帧率（必填；Updater 缺省 60），映射到 ticker.maxFPS 与 render:frame 节流
+  scripts: string[]; // 启动时预加载的脚本列表；首个脚本会送入解释器开始执行
+  assets: AssetManifest; // 资源清单
+  plugins?: Plugin[]; // 插件列表，缺省为空
+  theme?: DeepPartial<UITheme>; // 可选 UI 主题覆盖；未传时使用内置暖调暗色主题
   responsive?: boolean; // 缺省：自建 canvas 为 true；传入 canvas 为 false（保持旧固定尺寸）
 }
 ```
@@ -173,26 +180,30 @@ interface Updatable {
 
 ```
 Updater
-├── app: Application                 // 持有 pixi Ticker 引用
+├── ticker: TickerLike               // 持有 pixi Ticker 引用（构造参数 app: { ticker }）
+├── eventBus: EventBus               // 发射 render:frame
 ├── updatables: Updatable[]          // 构造注入的子系统列表
-├── fps: number                      // 目标帧率
-├── elapsedTime: number              // 累计运行时间
+├── fps: number                      // 目标帧率，缺省 60
+├── elapsedTime: number              // 累计运行时间（秒）
 │
-├── start(): void                    // app.ticker.start()
-├── stop(): void                     // app.ticker.stop()（用于 destroy）
-├── pause(): void                    // 暂停更新（ticker.stop()，不销毁）
-├── resume(): void                   // 恢复更新（ticker.start()）
+├── start(): void                    // ticker.maxFPS = fps + app.ticker.start()
+├── stop(): void                     // app.ticker.stop()（保留回调）
+├── pause(): void                    // 同 stop（用户暂停）
+├── resume(): void                   // 重新启动 ticker（不重设 maxFPS）
+└── destroy(): void                  // stop + ticker.remove(回调)
 │
 ticker 回调:
   tick(ticker: Ticker)
-    1. dt = ticker.deltaMS / 1000，钳制上限 1/10（100ms），防止标签页切回后跳帧
-    2. if running: for (const u of updatables) u.update(dt)
-    3. 发射 render:frame 事件
+    1. 未处于 running 时直接返回
+    2. dt = ticker.deltaMS / 1000，钳制上限 0.1（100ms），防止标签页切回后跳帧
+    3. for (const u of updatables) u.update(dt)
+    4. elapsedTime += dt
+    5. 累加器达到 1/fps 时发射 render:frame { dt }（fps <= 0 不限制）
 ```
 
-**帧率控制：** fps 低于显示器刷新率时采用跳帧策略——两次渲染之间未达到 `1000/fps` 毫秒时跳过渲染，但逻辑仍按 dt 更新。默认 60 表示不跳帧。
+**帧率控制：** `start()` 把 `ticker.maxFPS` 设为 `fps`；同时 `Updater` 用累加器把 `render:frame` 限制在约每秒 `fps` 次（帧率骤降跨过多个间隔时归零，避免后续追帧）。逻辑更新仍按 ticker 每帧的真实 dt 进行，默认 `60`。
 
-**与 Game 的协作：** `start/stop` 用于引擎初始化/销毁，`pause/resume` 用于用户暂停/恢复。Game 的 `pause/resume/destroy` 直接委托给 Updater 对应方法（即 ticker 的 stop/start）。
+**与 Game 的协作：** `start/stop` 用于引擎初始化/销毁，`pause/resume` 用于用户暂停/恢复。Game 的 `start/pause/resume/destroy` 直接委托给 Updater 对应方法；`destroy()` 额外移除 ticker 回调。
 
 UI 显示对象挂在 Renderer 的最顶层图层（§4.2 的 ui 层）；UI 自身的逐帧更新由 UI 子系统（§8）实现，Updater 层面只负责逐帧调用与 `render:frame` 事件。
 
@@ -229,7 +240,7 @@ Game 创建时传入 `EngineEvents` 类型参数，所有事件订阅和发布�
 | `game:load`              | 读档完成       | `{ slot: number }`                                                                                 |
 | `game:settings`          | 设置变更       | `{ key: keyof Settings; value: unknown }`（逐键派发；`SettingsManager` 变更时发射）                |
 | `script:command`         | 执行每条命令前 | `{ cmd: string; args: Record<string, unknown> }`                                                   |
-| `script:say`             | 显示对话       | `{ speaker: string; text: string; voice?; speed?; mode? }`                                         |
+| `script:say`             | 显示对话       | `{ speaker: string; text: string; mode: 'adv' \| 'nvl'; voice?; speed? }`                          |
 | `script:choice`          | 显示选项时     | `{ choices: Choice[]; mode?: 'adv' \| 'nvl' }`                                                     |
 | `script:choice:selected` | 用户选中选项后 | `{ label: string }`（被选中选项跳转的目标标签）                                                    |
 | `script:wait:done`       | 等待时长已到   | `{}`                                                                                               |
@@ -289,6 +300,7 @@ Renderer（依赖经构造函数注入）
 ├── getSceneRoot(): Container        // 场景 LayerStack（不含 UI）
 ├── getCaptureTarget(): Container    // app.stage，整屏抓帧（含场景与 UI）
 ├── getSceneFrame(): SceneFrame      // 场景画面在屏幕上的矩形（缩放/居中后）
+├── toLogical(point): {x, y}         // 屏幕坐标 → 场景逻辑坐标（复用 ScaleManager）
 └── destroy(): void                  // 退订事件、销毁 sceneRoot 与 uiLayer
 ```
 
@@ -367,7 +379,8 @@ sprite.eventMode = 'static'; // 需要接收交互事件时
 **立绘约定（CharacterRegistry）：**
 
 - 锚点固定 `anchor.set(0.5, 1)`（脚底中心），位置参数给出的是立绘落点。
-- 位置关键字 → `x = 逻辑宽 × 占比`，`y = 逻辑高`（底部对齐）；占比表 `POSITION_RATIOS`（`renderer/CharacterRegistry.ts`）：
+- 立绘按高度统一缩放：`spriteFitScale = 逻辑高 × CHARACTER_SCALE_RATIO(1.75) / 纹理高`。顶部按 `CHARACTER_TOP_MARGIN_RATIO(-0.04)` 偏移，关键字位置的实际落点因此落到画面下方（腿部探出屏幕外，常规 VN 只露出上半身）。
+- 位置关键字 → `x = 逻辑宽 × 占比`，`y = 逻辑高 × (-0.04) + 纹理高 × 缩放比`；占比表 `POSITION_RATIOS`（`renderer/CharacterRegistry.ts`）：
 
   | 关键字 | `farLeft` | `left` | `center` | `right` | `farRight` | `offLeft` | `offRight` |
   | ------ | --------- | ------ | -------- | ------- | ---------- | --------- | ---------- |
@@ -375,14 +388,14 @@ sprite.eventMode = 'static'; // 需要接收交互事件时
 
   `offLeft`/`offRight` 落在屏幕外（站在画外，如探身/移出）；DSL 的位置名不校验，未识别的关键字按 `center` 处理（避免 `NaN` 破坏场景图）。
 
-- `{ x, y }` → 直接作为脚底落点使用（可精确摆位）。
+- `{ x, y }` → 直接作为脚底落点使用（可精确摆位，不套用关键字位置的高度计算）。
 - 纹理来源按 §6.4 的解析链（图集帧 → 散图），未指定 `sprite` 时取 `'default'`。
 - 同一角色重复 `character:show` 只更新立绘/位置，不重建 Sprite；`character:hide` 的 `id` 为 `'all'` 时全部退场。
 - 记账与视图分离：`character:show` 先登记目标（位置/立绘名）再异步加载纹理，视图（pixi `Sprite`）在纹理就绪后建立。加载途中到达的 `move`/`character:sprite`/重复 `show` 改的是记账值，建立视图时按最新值摆位——`ScriptEngine` 每帧只走一条命令，`@show` 后紧跟的 `@move` 可能早于纹理到达，丢弃它会让脚本状态与画面不一致。加载失败（资源缺失）时清掉记账并报错，不留「渲染不出来的角色」。
 - 记账语义：`position` 记最近一次请求的位置（补间中途按目标记账）；`spriteId` 记「画面上那张（或视图即将建立的）立绘」——交叉淡入期间仍是旧名，补间结束、纹理真正换掉时才记账；换立绘的素材加载失败则保持旧名并报错（存档不会因此丢角色）。
 - 分层角色（`@layeredImage`）：每个角色一个 `sortableChildren` Container，`always` 图层与每个组各占一个 slot，`zIndex` 取声明中的 stack 序号。`character:show` / `character:sprite` 携带完整的 `layers`；entry 同步登记目标状态后再异步加载贴图，因此 `@show` 后紧跟的 `@sprite` 能读到目标层。切组只处理发生变化的组，非 `none` 转场按交叉淡入处理；贴图加载失败时该组记账值回滚到旧变体，避免状态/存档领先于画面。entry 创建时捕获声明，后续切换与退场不再查全局注册表，读档重置注册表不会影响屏幕上旧角色的收尾。
 
-**背景约定（BackgroundManager）：** 新背景以 `Sprite` 叠在旧背景之上入场（alpha 0→1），旧背景同时淡出并在补间结束后销毁；`transition: 'none'` 或 `duration <= 0` 时直切。背景按逻辑分辨率原尺寸摆放，不做缩放（美术资源按逻辑分辨率制作）。`slide` 从右、`slideL` 从左整屏滑入（见 §4.6）。每次 `bg:change` 都作废在途的背景加载（后到的命令为准）：重复指定当前背景是 no-op，但仍会拦下慢吞吞的旧请求。
+**背景约定（BackgroundManager）：** 新背景按逻辑画面等比 **cover** 铺满（`scale = max(逻辑宽 / 纹理宽, 逻辑高 / 纹理高)`，居中裁切溢出的部分），以 `Sprite` 叠在旧背景之上入场（alpha 0→1），旧背景同时淡出并在补间结束后销毁；`transition: 'none'` 或 `duration <= 0` 时直切。`slide` 从右、`slideL` 从左整屏滑入（见 §4.6）。每次 `bg:change` 都作废在途的背景加载（后到的命令为准）：重复指定当前背景是 no-op，但仍会拦下慢吞吞的旧请求；读档 `setState` 直接铺上背景，不走转场。
 
 ### 4.4 纹理管理（pixi Assets）
 
@@ -390,13 +403,13 @@ sprite.eventMode = 'static'; // 需要接收交互事件时
 
 ```
 pixi Assets
-├── Assets.init({ manifest })        // 可选：注册资源清单别名
-├── Assets.load(alias)               // 加载并缓存，返回 Texture；重复调用命中缓存
+├── Assets.load(url)                 // 加载并缓存，返回 Texture；重复调用命中缓存
 ├── Assets.cache                     // 缓存表（Texture.from() 只读缓存，不发请求）
-│
 ├── new Texture({ source, frame })   // 从大图裁出图集子纹理
-└── Assets.loadBundle(name)          // 按 bundle 批量加载
+└── Assets.unload(url)               // 预加载器卸载场景资源时按 URL 移除缓存
 ```
+
+`AssetLoader.loadImage` 直接调用 `Assets.load(url)`；引擎的资源清单 `AssetManifest` 是自有的 id → URL 映射，不注册为 pixi manifest。
 
 **性能策略（pixi 内置，无需手写）：**
 
@@ -473,16 +486,22 @@ class TweenEngine {
 
 ```
 DialogueBox（pixi Container）
-├── segments: Array<{ text: Text; start: number }>  // 每个富文本样式段一个 pixi Text（叶子节点）
-├── typewriter: TypewriterState                       // 纯状态机：totalChars/revealed/speed/complete
+├── speakerText / indicator / bodyTexts: Text[]      // 说话人、继续指示、按布局项复用的正文 Text
+├── parsed: ParsedText | null                        // parseRichText 的分段与打字机提示
+├── typewriter: TypewriterState | null               // 纯状态机：revealed/isComplete/isPaused
+├── blockHeight: number                              // 按完整文本预计算，逐字显示时保持高度稳定
 │
-├── show(speaker: string, text: string): void
-├── update(dt): void       // 推进 typewriter；仅当 revealed 变化时更新各段 Text.text
-├── complete(): void       // 跳过动画显示全文
-└── isBusy(): boolean      // 打字机进行中（输入层据此分流 input:skip）
+├── show(speaker: string, text: string, speed?: number): void
+├── update(dtMs: number): void   // 推进 typewriter；UIManager 传入 dt * 1000
+├── complete(): void             // 跳过动画显示全文（也响应 input:skip）
+├── clear(): void
+├── isBusy(): boolean            // 打字机进行中（输入层据此分流 input:skip）
+├── resize(width, height): void
+├── currentText: string          // 正文当前可见文本（存档标签用）
+└── textBottomOffset() / contentHeight() / preferredHeight() // 供 UIManager 避让布局
 ```
 
-**富文本解析（pure，可单测）：** `[color=#rrggbb]` `[b]` `[i]` `[size=N]` `[speed=N]` `[pause=N]` 与 `{$var}` 插值 → `Array<{ text; style }>`；`[speed]`/`[pause]` 由打字机处理；`[ruby]`/`[shake]` 标注为后续迭代。
+**富文本解析（pure，可单测）：** `[color=#rrggbb]` `[b]` `[i]` `[size=N]` `[speed=N]` `[pause=N]` 与 `{$var}` 插值 → `{ segments, hints, plain }`（`ui/richtext.ts`）；`[speed]`/`[pause]` 作为一次性提示交给打字机，不参与样式分段；`textLayout.ts` 按宽度分行并把可见文本切成布局项。`[ruby]`/`[shake]` 不是特殊标签，会原样显示。非法的颜色/字号/速度/停顿值会抛错（运行时经 `script:error` 报告）。未指定 `speed` 时默认打字速度 40 字/秒；`game:settings` 的 `textSpeed` 改默认速度，`fontSize` 仅在构造时未显式指定字号时生效。
 
 **文字性能注意：** pixi 官方建议**不要逐帧修改 `Text.text`**（每次都会重绘到 canvas 并上传 GPU）。打字机只在字符边界（计数变化）时更新 `.text`；高频动态文本（如计时器）考虑 `BitmapText`。
 
@@ -504,7 +523,7 @@ ScaleManager（构造注入 target: Container，即 sceneRoot）
 └── toLogical(global: Point): Point      // 屏幕坐标 → 场景逻辑坐标（供输入层）
 ```
 
-实现要点：`sceneRoot.scale` 统一缩放 + 居中偏移（letterbox），`app.stage` 保持单位变换；`app.screen` 取实际容器（canvas CSS）尺寸；输入层用 `sceneRoot.toLocal(e.global)` 得到场景逻辑坐标，逻辑与渲染共享同一换算。构造时会先按逻辑分辨率做一次 `update`。Game 在视口变化（window resize / orientationchange / load / pageshow / ResizeObserver / visualViewport / DPR / fullscreenchange）时先调用 `app.renderer.resize(cssW, cssH, dpr)`——PixiJS v8 中一次调用同时更新 backing store、canvas 内联尺寸与 `app.screen`——再调用 `renderer.resize({ width, height })` 触发场景缩放；随后 `ui.resize(viewport, sceneFrame)` 重排屏幕空间 UI（宽度对齐画面），并把返回的虚拟尺寸交给 `input.setSize`。尺寸与 DPR 均未变化时跳过。多个事件经 `requestAnimationFrame` 合并，每帧最多应用一次；`fullscreenchange` 也调度一次重测。测量顺序为 canvas 宿主 → `documentElement` → `visualViewport` → 窗口，宿主依赖 `100dvh`，全屏切换瞬间为 0 时有兜底；尺寸取整。`load`/`pageshow` 用于移动端：布局和动态视口可能在 init 之后才稳定，且不一定伴随 resize。场景逻辑分辨率运行期不变，因此场景只改变 `sceneRoot` 变换；场景另由 viewport 上的逻辑尺寸遮罩裁剪（见 §4.1），保证溢出内容不进入 letterbox 黑边。`config.responsive === false` 时不建立任何监听，保持固定画布行为，UI 也不做屏幕空间重排。
+实现要点：`sceneRoot.scale` 统一缩放 + 居中偏移（letterbox），`app.stage` 保持单位变换；`app.screen` 取实际容器（canvas CSS）尺寸；输入层用 `sceneRoot.toLocal(e.global)` 得到场景逻辑坐标，逻辑与渲染共享同一换算。构造时会先按逻辑分辨率做一次 `update`。Game 在视口变化（window resize / orientationchange / load / pageshow / ResizeObserver / visualViewport / DPR / fullscreenchange）时先调用 `app.renderer.resize(cssW, cssH, dpr)`——PixiJS v8 中一次调用同时更新 backing store、canvas 内联尺寸与 `app.screen`——再调用 `renderer.resize({ width, height })` 触发场景缩放；随后 `ui.resize(viewport, sceneFrame)` 重排屏幕空间 UI（宽度对齐画面），并把返回的虚拟尺寸交给 `input.setSize`。尺寸与 DPR 均未变化时跳过。多个事件经 `requestAnimationFrame` 合并，每帧最多应用一次；`fullscreenchange` 也调度一次重测。测量顺序为 canvas 宿主 → `documentElement` → `visualViewport` → 窗口，宿主依赖 `100dvh`，全屏切换瞬间为 0 时有兜底；尺寸取整。`load`/`pageshow` 用于移动端：布局和动态视口可能在 init 之后才稳定，且不一定伴随 resize。场景逻辑分辨率运行期不变，因此场景只改变 `sceneRoot` 变换；场景另由 viewport 上的逻辑尺寸遮罩裁剪（见 §4.1），保证溢出内容不进入 letterbox 黑边。`responsive` 缺省由 canvas 决定：未传 canvas（引擎自建）时开启，传入 canvas 时关闭；为 `false` 时不建立任何监听，保持固定画布行为，UI 也不做屏幕空间重排。
 
 **UI 屏幕空间缩放（与场景解耦）：** UIManager 自管一套变换，规则见 `src/ui/uiLayout.ts`：
 
@@ -517,11 +536,13 @@ compactAmount     = 1                 // viewportWidth ≤ 768
                   = 0                 // viewportWidth ≥ 1024
 ```
 
+常量与兜底：设计宽 `UI_DESIGN_WIDTH = 1280`，`uiScale` 钳制在 `UI_MIN_SCALE(0.8)`–`UI_MAX_SCALE(2)`，紧凑区间为 768–1024 px；`computeUiLayout` 的非法宽度回退 1280、高度回退 720（16:9）。对话框基准高度至少 `MIN_DIALOGUE_HEIGHT(120)`，按文本自适应的上限为虚拟高度的 `MAX_DIALOGUE_HEIGHT_RATIO(0.7)`。
+
 只跟随宽度：横屏时浏览器工具栏/地址栏伸缩改变的是可用高度，若把高度纳入缩放会让 UI 忽大忽小。手机横屏 745/785 宽都低于 `1280×0.8`，`uiScale` 固定 0.8，UI 物理尺寸在工具栏/全屏切换时完全稳定；虚拟高度随可用高度变化，底部控件贴虚拟底边即贴屏幕底边。桌面 1280/1920 宽分别为 1.0/1.5。
 
 `compactAmount` 让快捷栏与选项的紧凑尺寸随视口宽度连续过渡，避免跨过缩放钳制点时突然跳变；桌面宽度为 0（正常尺寸），≤768 完全紧凑。紧凑模式字号下限按物理像素反推（≥11 CSS px）。对话框高度在短屏上按当前文本自适应（基准仍为虚拟高度 30%，上限 70%），避免说话人 + 多行正文被快捷栏遮挡。
 
-**对话框与选项避让：** 选项可见时，对话框收在选项块下方（`ChoicePanel.blockBottom()` + 8px），必要时可压到基准高度以下，下限取文本完整显示所需高度（`DialogueBox.contentHeight()`）；若此时文本底边仍会越过快捷栏顶边（`height - MenuBar.reserveHeight`），则隐藏对话框、保留选项，选项收起后恢复显示。显式 `dialogueBox.height` 同样参与该检查，不会绕过避让。几何判断所需的访问器：`DialogueBox.textBottomOffset()` / `contentHeight()` / `preferredHeight()`、`ChoicePanel.blockBottom()`、`MenuBar.reserveHeight`。`computeUiLayout(viewportWidth, viewportHeight, frame?)` 是唯一的布局计算入口，`UIManager.resize` 只负责去重与偏移。
+**对话框与选项避让：** 选项可见时，对话框收在选项块下方（`ChoicePanel.blockBottom()` + 8px），必要时可压到基准高度以下，下限取文本完整显示所需高度（`DialogueBox.contentHeight()`）；若此时文本底边仍会越过快捷栏顶边（`height - MenuBar.reserveHeight`），则隐藏对话框、保留选项，选项收起后恢复显示。显式 `dialogueBox.height` 同样参与该检查，不会绕过避让。几何判断所需的访问器：`DialogueBox.textBottomOffset()` / `contentHeight()` / `preferredHeight()`、`ChoicePanel.blockBottom()`、`MenuBar.reserveHeight`。`computeUiLayout(viewportWidth, viewportHeight, frame?)` 与 `computeCompactAmount(viewportWidth)` 是布局计算入口，`UIManager.resize` 只负责去重、偏移与应用。
 
 **UI 水平范围对齐场景画面：** `UIManager.resize(viewport, frame?)` 的第二个参数是 `renderer.getSceneFrame()`——场景画面在屏幕上的矩形（已应用 fit 缩放与居中）。UI 的虚拟宽度取 `frame.width / uiScale`，`root.position.x = frame.x`，因此 UI 不会覆盖两侧 letterbox 黑边；高度仍取 `viewport.height / uiScale`，对话框仍贴屏幕底边。未传入/无效 frame 时退回视口宽度。命中层尺寸同步为 UI 虚拟尺寸，黑边不参与 UI 命中。
 
@@ -541,7 +562,7 @@ EffectManager 订阅 `effect:play` / `effect:stop`，把特效映射为特效层
 - 同类型特效重复 `effect:play` 会替换正在播放的同类特效；`effect:stop` 清空全部特效（`effect:play` 中的未知类型被忽略，不报错）。
 - `shake` 的作用对象是画面根（LayerStack），因此不影响 UI 之外的坐标系换算。
 
-粒子用 pixi `Graphics` 自绘（pixi v8 暂无兼容的粒子插件），逐帧由 `EffectManager.update(dt)` 积分位置；`random` 源可注入，便于确定性单测。
+粒子用 pixi `Graphics` 自绘（pixi v8 暂无兼容的粒子插件），逐帧由 `EffectManager.update(dt)` 积分位置；`ParticleEffect` 的 `random` 源可注入，便于确定性单测（`ShakeEffect` 当前直接用 `Math.random`）。
 
 ---
 
@@ -609,6 +630,8 @@ Parser
   3. 扫描 @label 建立标签表 labels: Map<标签名, 命令索引>
      （重复标签名在解析阶段抛错；跳转目标是否存在不在解析期校验，未命中标签由
       Interpreter 在运行时抛错）
+  4. 收集 @layeredImage 声明（同脚本内 id 重复、预设名与转场名重名在解析阶段抛错；
+     跨脚本重名由 ScriptEngine.load 在加载阶段校验）
 ```
 
 Parser 不负责文件加载（由 ResourceManager 处理），保持单一职责：`string → Script`。ScriptEngine 仅执行，接收已解析的 Script 对象。
@@ -661,6 +684,8 @@ VariableStore
 **与 Interpreter 的关系：**
 
 Interpreter 通过 `ScriptContext` 将 VariableStore 分发给各命令执行器，同时 Interpreter 自身也持有 VariableStore 引用用于条件评估（如 `@if` / `@elseif` 中读取当前变量值）。
+
+`dump()` 返回的 `variables` 是 null 原型对象（变量名为 `__proto__` 时也按普通键保存），`flags` 是数组；`restore(data)` 先校验 `variables` 为对象且 `flags` 为数组（否则抛 `TypeError`），再整体替换当前内容。
 
 ### 5.5 Interpreter（解释器）
 
@@ -733,6 +758,8 @@ step():
 `startPc` 之前的指令重建未闭合的 `ifStack`（旧存档落在活动 `@call` 内的返回地址无法恢复）。
 校验/重建都发生在改写解释器状态之前，失败时抛出 `phase: 'load'` 的 `VNScriptError`，不破坏当前运行。
 
+外层 `ScriptEngine.load(id, script, startPc?, control?)` 还会先检查所有指令已注册（或属于流程指令）、`@layeredImage` 声明与其他脚本无重名，成功后才调用 `interpreter.load` 并登记声明、更新 `currentScript`。
+
 **等待期 `getPc()`：** 处于 `'waiting'` 时 `pc` 已指向阻塞命令之后，直接暴露会让存档恢复到错误位置，
 因此 `getPc()` 在等待期返回 `blockedPc`（阻塞命令本身，读档后重放该命令），非等待期返回 `pc`。
 
@@ -787,13 +814,13 @@ class CommandRegistry {
 const myPlugin: Plugin = {
   name: 'my-plugin',
   version: '1.0.0',
-  install(game) {
-    game.script.commandRegistry.register({
+  install(engine) {
+    engine.script.commandRegistry.register({
       type: 'shaketext',
       execute(ctx, args) {
         const duration = (args.duration as number) ?? 500;
         // 子系统之间只通过事件通信：命令发事件，由 Renderer 订阅后执行
-        game.eventBus.emit('effect:play', { type: 'shake', duration });
+        engine.eventBus.emit('effect:play', { type: 'shake', duration });
       },
     });
   },
@@ -811,50 +838,53 @@ ResourceManager 是资源加载的门面，协调 pixi `Assets`（纹理加载�
 ```
 ResourceManager
 ├── eventBus: EventBus               // 事件总线（发射 resource:progress / resource:ready）
-├── assetLoader: AssetLoader         // 加载适配器（见 §6.2）
-├── cache: ResourceCache             // 二级缓存：已解码 AudioBuffer 和已解析 Script 对象
+├── loader: AssetLoader              // 加载适配器（见 §6.2）
+├── cache: { audioBuffer, script }   // 两个独立 LRU 缓存（AudioBuffer / 已解析 Script）
 ├── manifest: AssetManifest          // 资源清单
 ├── preloader: Preloader             // 场景/分组预加载器
 │
+├── loadManifest(manifest: AssetManifest): void  // 运行期替换清单
 ├── loadImage(id: string): Promise<Texture>      // pixi Texture
 ├── loadSpritesheet(id: string): Promise<Texture> // 图集整图，子纹理由渲染层按 frames 裁出
 ├── loadAudio(id: string): Promise<AudioBuffer>
-├── loadScript(id: string): Promise<Script>
+├── loadScript(id: string): Promise<Script>      // 解析后预加载并校验分层图层资源
 ├── loadGroup(group: string, onProgress?: (p: { loaded: number; total: number }) => void): Promise<void>
 ├── preloadScene(label: string, onProgress?: (p: { loaded: number; total: number }) => void): Promise<void>
-└── clear(): void
+└── clear(): void                    // 清空音频/脚本缓存
 ```
 
 **内部加载流程：**
 
 ```
 loadImage(id):
-  1. url = manifest.images[id]
-  2. texture = assetLoader.loadImage(url)        // 内部委托 pixi Assets.load（缓存命中直接返回）
-  3. 发射 resource:progress
+  1. url = manifest.images[id]（缺失抛错）
+  2. return loader.loadImage(url)        // 内部委托 pixi Assets.load（缓存命中直接返回）
 
 loadSpritesheet(id):
-  1. config = manifest.spritesheets[id]
-  2. texture = assetLoader.loadImage(config.url) // 整张图集，同样是 pixi Assets 缓存
+  1. config = manifest.spritesheets[id]（缺失抛错）
+  2. return loader.loadImage(config.url) // 整张图集，同样是 pixi Assets 缓存
 
 loadAudio(id):
-  1. url = manifest.audio[id]
-  2. arrayBuffer = assetLoader.loadAudio(url)    // fetch → arrayBuffer
-  3. audioBuffer = audioContext.decodeAudioData(arrayBuffer)
-  4. cache.set(id, audioBuffer)
-  5. 发射 resource:progress
+  1. url = manifest.audio[id]（缺失抛错）
+  2. arrayBuffer = loader.loadAudio(url)    // fetch → arrayBuffer
+  3. audioBuffer = createAudioContext().decodeAudioData(arrayBuffer)
+  4. cache.audioBuffer.set(id, audioBuffer)
+  5. return audioBuffer
 
 loadScript(id):
   1. cached = cache.script.get(id)
      命中则直接返回，跳过后续步骤（不重复 fetch / 解析）
-  2. url = manifest.scripts[id]
-  3. source = assetLoader.loadScript(url)    // 返回脚本文本
-  4. script = parser.parseScript(source)
-  5. cache.set(id, script)
-  6. 发射 resource:progress
+  2. url = manifest.scripts[id]（缺失抛错）
+  3. source = loader.loadScript(url)    // 返回脚本文本
+  4. script = new Parser().parseScript(source)
+  5. preloadLayeredImages(script)       // 预加载并校验全部 @layeredImage 图层（见下）
+  6. cache.script.set(id, script)
+  7. return script
 ```
 
-Texture 由 pixi `Assets` 缓存（不再自维护一级缓存）；`ResourceCache`（§6.3）只缓存 AudioBuffer 与 Script。
+Texture 由 pixi `Assets` 缓存（不再自维护一级缓存）；`ResourceCache`（§6.3）只缓存 AudioBuffer 与 Script。`resource:progress` 只在 `loadGroup` / `preloadScene` 的预加载过程中由 Preloader 回调发出（按图→音→脚本顺序），完成后发射 `resource:ready`；单独调用 `loadImage` / `loadAudio` / `loadScript` 不发射进度事件。
+
+**分层立绘预加载：** `loadScript` 解析后会检查每个 `@layeredImage` 声明：声明 id 不能与 `manifest.images` / `manifest.spritesheets` 中已有的角色资源 id 重名（否则抛错）；所有 `always` / 变体资源必须存在于 `manifest.images`（否则带声明行号抛错）。随后并发预加载全部图层贴图；同一声明内图层尺寸与首个基准图层不一致时仅 `console.warn`，不中断加载。
 
 **Preloader（预加载器）：**
 
@@ -889,10 +919,10 @@ AssetLoader
 
 ```ts
 class ResourceCache<T> {
-  private maxEntries: number;
+  private maxEntries: number; // 构造参数，默认 100
   private cache: Map<string, CacheEntry<T>>;
 
-  get(id: string): T | null;
+  get(id: string): T | null; // 命中时更新 lastAccessed
   set(id: string, value: T): void; // 超出 maxEntries 时自动淘汰
   has(id: string): boolean;
   delete(id: string): void;
@@ -901,11 +931,11 @@ class ResourceCache<T> {
 
 interface CacheEntry<T> {
   value: T;
-  lastAccess: number; // 用于 LRU 排序
+  lastAccessed: number; // 用于 LRU 排序
 }
 ```
 
-淘汰策略：按条目数限制（`maxEntries`），`set` 时若 `cache.size >= maxEntries` 自动淘汰 `lastAccess` 最早的条目。
+淘汰策略：按条目数限制（`maxEntries`，默认 100），`set` 时若 `cache.size >= maxEntries` 自动淘汰 `lastAccessed` 最早的条目。
 
 ### 6.4 资源清单格式
 
@@ -963,7 +993,7 @@ interface CacheEntry<T> {
 ③ images[立绘名]                         // 散图：立绘名全局唯一时可直接用
 ```
 
-角色事件未指定 `sprite` 时立绘名取 `'default'`。三级都未命中时按资源缺失处理：报错并跳过该立绘，不影响其余画面（背景同理）。
+角色事件未指定 `sprite` 时立绘名取 `'default'`。三级都未命中时按资源缺失处理：报错并跳过该立绘，不影响其余画面（背景同理）。分层立绘的图层资源只从 `manifest.images` 取（不支持 spritesheet 帧），并在声明所在脚本加载时统一预加载校验（见 §6.1）。
 
 ---
 
@@ -984,7 +1014,7 @@ AudioManager  (实现 Updatable)
 ├── voiceTrack: AudioTrack            // 语音轨道（独占，同时只能播放一条）
 ├── eventBus: EventBus                // 事件总线（构造注入）
 │
-├── playBgm(id: string, buffer: AudioBuffer, options?: { loop?: boolean; fadeIn?: number }): void
+├── playBgm(id: string, buffer: AudioBuffer, options?: { loop?: boolean; loopCount?: number; fadeIn?: number }): void
 ├── stopBgm(options?: { fadeOut?: number }): void
 ├── playAmbient(buffer: AudioBuffer, options?: { loop?: boolean; fadeIn?: number }): void
 ├── stopAmbient(options?: { fadeOut?: number }): void
@@ -996,8 +1026,13 @@ AudioManager  (实现 Updatable)
 ├── setVoiceVolume(v: number): void   // 0-1，设 voiceBus.gain.value
 ├── update(dt: number): void          // 驱动所有活跃 track 的 fade 渐变
 ├── pause(): void                     // context.suspend()
-└── resume(): void                    // context.resume()
+├── resume(): void                    // context.resume()
+├── getState(): { id: string; progress: number }  // 当前 BGM 与进度（秒）
+├── setState(state: { id; progress } | null): void
+└── destroy(): void                   // 退订设置、停止全部音轨、关闭 context
 ```
+
+`playBgm` 支持 `loopCount`（有限循环，播放完自动停止）；`playAmbient` 的签名只接收 `loop`/`fadeIn`，`audio:play` 载荷里的 `loopCount` 当前不会传给环境音轨（见 `doc/dsl/limitations.md`）。`playBgm` 设置 `currentBgmId`，无 `fadeOut` 的 `stopBgm` 会同步清空它，渐隐结束由 `AudioTrack` 的 `onFadeComplete` 清理。
 
 **音频路由图：**
 
@@ -1027,14 +1062,17 @@ class AudioTrack {
 
   play(
     buffer: AudioBuffer,
-    options?: { loop?: boolean; fadeIn?: number },
+    options?: { loop?: boolean; loopCount?: number; fadeIn?: number },
   ): void;
   stop(options?: { fadeOut?: number }): void;
   pause(): void;
   resume(): void;
   setVolume(v: number): void; // 0-1，直接设 gain.gain.value
+  currentProgress: number; // 当前播放位置（秒）；setter 可回填进度
 }
 ```
+
+`loopCount > 0` 时使用 `source.onended` 驱动有限循环（天然 `loop` 只在 `loopCount === 0` 时启用）；`currentProgress` 的 setter 在播放中会重建 source 并从指定偏移继续。
 
 **状态转换：**
 
@@ -1053,18 +1091,19 @@ playing ──pause()──→ paused ──resume()──→ playing
 
 ```ts
 class AudioTrackPool {
-  private maxTracks: number; // 池容量，如 8
-  private pool: AudioTrack[]; // 空闲轨道
+  private maxTracks: number; // 池容量（Game 默认 DEFAULT_MAX_SE_TRACKS = 8）
+  private pool: AudioTrack[]; // 预分配的空闲轨道
   private active: Map<string, AudioTrack>; // 音频 id → 占用轨道
 
-  acquire(id: string): AudioTrack | null; // 获取空闲轨道；无空闲时返回 null 或复用最早 active
+  acquire(id: string): AudioTrack | null; // 已有同 id 轨道则复用；无空闲轨道时返回 null
   release(id: string): void; // 停止并归还轨道到池
   update(dt: number): void; // 更新所有 active 轨道的 fade
   stopAll(): void; // 停止所有活跃 SE
+  connect(bus: GainNode): void; // 把所有预分配轨道接到总线
 }
 ```
 
-同一音效 id 再次播放时，若 `active.has(id)` 则复用已有轨道（从头重新播放），避免同一声叠加。池容量满时，停止并复用最早激活的轨道。
+同一音效 id 再次播放时，若 `active.has(id)` 则复用已有轨道（调用方重新 `play` 会从头播放），避免同一声叠加。池容量满时 `acquire` 返回 `null`，不会抢占正在播放的轨道，因此该次音效被跳过。
 
 ---
 
@@ -1076,15 +1115,17 @@ UI 全部由 pixi 显示对象绘制，不依赖 DOM。UI 组件是 pixi `Contai
 
 **UIManager（UI 门面）** 持有全部 UI 组件并对外提供统一入口：
 
-- 持有 `root: Container`（挂到 `uiLayer` 的根）、`dialogueBox`、`choicePanel`、`menuBar` 与三个全屏页（§8.2）；确认弹窗 `ConfirmDialog` 独立存在；
+- 持有 `root: Container`（挂到 `uiLayer` 的根）、`dialogueBox`、`choicePanel`、`menuBar`、`saveLoadMenu`、`settingsMenu`、`historyView`、`confirmDialog` 与 `history: DialogueHistory`（§8.2）；
 - `resize(viewport, frame?)` 按 §4.8 的规则设置 `root.scale`，并用场景画面矩形 `frame` 限制 UI 宽度（`root.x = frame.x`，不覆盖两侧黑边）；虚拟尺寸传给各组件：对话框/快捷栏/选项/确认框增量 resize（保留打字机进度、当前选项与未决 Promise），三个整页 `relayout` 页面骨架并按需重建内容，`transitionShield` 命中矩形同步；尺寸未变化时直接返回缓存；
-- 订阅脚本事件（`script:say` / `script:clear` / `script:choice` / `script:end`）驱动对话核心；
+- 订阅脚本事件（`script:say` / `script:clear` / `script:choice` / `script:end`）驱动对话核心；`script:say` 同时由 `DialogueHistory` 追加到历史缓冲，`game:load` 也会触发清掉旧对话/选项（脚本重放阻塞指令时重新填充）；
 - 订阅 `ui:open` / `ui:close` 事件，并暴露 `open(panel)` / `close()` / `confirm(request)` 方法供脚本命令层调用；页面互斥（打开一个先关掉其它），开关带约 150ms 淡入淡出，引擎暂停时立即完成过渡；
 - 页面过渡期间由 `transitionShield`（覆盖 UI 根的全屏命中层，位于页面之上、确认框之下）屏蔽输入，结束后关闭；
 - 打开存档页前调用注入的 `captureThumbnail()` 从 `app.stage` 整屏抓帧（所见即所得，含黑边、对话框与快捷栏），存入选槽时写入存档；
 - 覆盖已有存档、读取存档前直接叠确认框（不关闭底层页面）；读档确认后关闭页面回到游戏；
 - `isBusy()` 委托 `dialogueBox.isBusy()`，供 InputManager（§8.3）判定点击语义；
 - 由 `Updater` 驱动（`update(dt)` 推进打字机与页面淡入淡出）；构造时传 `autoTick: false` 关闭内部 RAF，避免与 Updater 双重循环。
+
+**主题：** `src/ui/theme.ts` 定义 `UITheme`（`colors` / `typography` / `spacing` / `radius` / `border` / `opacity` / `sizes`）与内置暖调暗色 `DEFAULT_UI_THEME`。`resolveTheme(overrides, base?)` 深合并覆盖（字体数组整体替换），`GameConfig.theme` 作为全局覆盖传给 `UIManager`，各组件 options 的 `theme` 再做面板级叠加；`UITheme` 通过 `DeepPartial` 接受部分覆盖。
 
 ```ts
 import { Container } from 'pixi.js';
@@ -1115,10 +1156,10 @@ class UIComponent extends Container {
 | `PagePanel`     | 全屏页骨架：半透明暗化底 + 左上标题 + 内容区 + 右下「← 返回游戏」；设置/历史/存读档三页组合它                                                                                                          |
 | `SaveLoadMenu`  | 存读档页：`show('save'\|'load')`，自适应列数的缩略图卡片网格 + `ScrollView`；卡片显示缩略图与时间，空槽显示「空」；注入 `{ slots?, getSlots?, onSave?, onLoad?, onClose? }`（共享类型 `SaveSlotInfo`） |
 | `SettingsMenu`  | 设置页：两栏分组——「音频」4 个音量 `Slider`，「文字与显示」文字速度 `Slider` + `skipMode`/`fullscreen` `Toggle`；注入 `{ controller?: SettingsController, onClose? }`，生产端接线 `SettingsManager`    |
-| `HistoryView`   | 对话历史页：每条对话一张全宽卡片（角色名 + 台词），注入 `{ getEntries?: () => readonly DialogueEntry[]; onClose? }`，`show()` 刷新并滚动到底部                                                         |
+| `HistoryView`   | 对话历史页：每条对话一张全宽卡片（角色名 + 台词），注入 `{ getEntries?: () => readonly DialogueEntry[]; onClose? }`，`show()` 刷新并滚动到底部；生产端由 `UIManager` 接线 `history.entries()`          |
 | `ConfirmDialog` | 确认弹窗：`confirm(request): Promise<boolean>`，确认→`true`、取消/关闭→`false`，已有未决请求先以 `false` 结束；可叠在全屏页之上                                                                        |
 
-**对契约编程：** 三个全屏页只依赖注入的局部 UI 契约（`SettingsController`、`getSlots`/`SaveSlotInfo`、`getEntries`、`onSave`/`onLoad`/`onClose`），不直接依赖 `SaveManager` / `SettingsManager` 的持久化实现。缺省（未注入）时显示空态或默认值，`onChange` / `onSave` 等回调 no-op。存档缩略图由 `Game` 提供的抓帧回调在打开存档页前生成；历史数据生产链路仍留待 M5。
+**对契约编程：** 三个全屏页只依赖注入的局部 UI 契约（`SettingsController`、`getSlots`/`SaveSlotInfo`、`getEntries`、`onSave`/`onLoad`/`onClose`），不直接依赖 `SaveManager` / `SettingsManager` 的持久化实现。缺省（未注入）时显示空态或默认值，`onChange` / `onSave` 等回调 no-op。存档缩略图由 `Game` 提供的抓帧回调在打开存档页前生成；历史数据由 `UIManager` 持有的 `DialogueHistory` 生产（`ui/DialogueHistory.ts`，订阅 `script:say` 追加条目，缓冲默认上限 200，支持 `restore` / `clear`），`HistoryView` 通过 `getEntries: () => history.entries()` 读取。
 
 全屏页改造删除了仅服务于旧模态框的主题键 `modalWidthRatio` / `modalHeightRatio` / `settingsWidthRatio` / `slotHeight`；外部主题覆盖若引用它们需同步移除。
 
@@ -1180,7 +1221,7 @@ class InputManager implements IInputManager {
 
 ### 9.1 游戏状态设计
 
-引擎不维护集中式 `GameState` 运行时对象——各子系统自有状态（ScriptEngine.pc、Renderer 的角色/背景、AudioManager 的 BGM、VariableStore 的变量/旗标、UIManager 的面板显隐等），Game 仅持有 `variableStore`、`input`、`ui` 与 `save`。
+引擎不维护集中式 `GameState` 运行时对象——各子系统自有状态（ScriptEngine.pc、Renderer 的角色/背景、AudioManager 的 BGM、VariableStore 的变量/旗标、UIManager 的面板显隐等），Game 负责组合子系统并持有共享引用（`variableStore`、`settings`、`layeredImages`、`input`、`ui`、`save` 等）。
 
 存档时 `SaveManager` 遍历各子系统收集数据，组装为 `GameStateSnapshot`（类型定义见 §14.3）：
 
@@ -1214,12 +1255,13 @@ interface Settings {
 Settings **独立持久化（全局一份），不嵌入每个存档槽中**。实现为 `src/settings/SettingsManager.ts`，独立性体现在：
 
 - **存储键独立**：以 `settings` 单键写入存储，与存档槽的 `save_<n>` 键无关；`SaveData` 不含 `settings` 字段（见 §14.3），`SaveManager.restore()` 也不触碰设置。
-- **构造即恢复**：`new SettingsManager({ bus, storage? })` 时读取并**逐键校验**，任何失败（无存档 / 坏 JSON / 非法值）静默回落 `DEFAULT_SETTINGS`，绝不抛。
+- **构造即恢复**：`new SettingsManager({ bus, storage?, defaults? })` 时读取并**逐键校验**，任何失败（无存档 / 坏 JSON / 非法值）静默回落 `DEFAULT_SETTINGS`，绝不抛；存储中的 `fontSize` 会被忽略。
 - **变更即广播**：`onChange(patch)` 校验→合并→持久化→**逐键**发射 `game:settings { key, value }`；`emitAll()` 广播当前全部键，供 `Game.init` 末尾推送初始态（见 §3.1 第 16 步）。
-- **校验语义**：音量 clamp 到 `0..1`、`textSpeed` clamp 到 `5..100`、`autoSpeed`/`fontSize` 取正数，NaN/Infinity 一律拒绝并保留原值；`skipMode` 仅接受 `'all'`/`'read'`；未知键忽略。
+- **校验语义**：音量 clamp 到 `0..1`、`textSpeed` clamp 到 `5..100`、`autoSpeed`/`fontSize` 取正数；`skipMode` 仅接受 `'all'`/`'read'`；`fullscreen` 仅接受布尔值；`language` 仅接受非空字符串；NaN/Infinity/非法值一律拒绝并保留原值；未知键忽略。
+- **`fontSize` 不持久化**：`load()` 忽略存储中的字号，`persist()` 写入前剔除字号，避免旧版本写入的值覆盖引擎当前默认字号；它只在当前会话里通过 `emitAll()` 广播给 `DialogueBox`。
 - **存储不可用时静默降级**：仅内存生效、不持久化，引擎照常启动（node / SSR / 隐私模式）。
 
-生效范围 = 音量（master/bgm/se/voice，由 `AudioManager` 订阅应用，见 §7.1）+ `textSpeed`/`fontSize`（由 `DialogueBox` 订阅应用）+ `fullscreen`（由 `Game` 订阅应用）。`autoSpeed`/`language` 当前无消费者，暂未接线。
+生效范围 = 音量（master/bgm/se/voice，由 `AudioManager` 订阅应用，见 §7.1）+ `textSpeed`（改默认打字速度）与 `fontSize`（仅当 `DialogueBox` 未显式指定字号时生效）+ `fullscreen`（由 `Game` 订阅应用）。`autoSpeed`/`language` 当前无消费者，暂未接线。
 
 `SettingsManager` 结构性地满足 §8.2 的 `SettingsController`（`get()` / `onChange()`），故 `SettingsMenu` 直接以它为 controller。
 
@@ -1238,15 +1280,17 @@ Game.saveSlot(slot, thumbnail?)
 
 SaveManager.capture(engine, slot, thumbnail = ''):
   1. 读取各子系统快照：script.getState() / renderer.getState() / audio.getState() /
-     variableStore.dump() / ui.history.entries()
+     variableStore.dump() / ui.history?.entries() / ui.dialogueBox.currentText
   2. 若阻塞在 @say 上（getBlockedCommandType() === 'say'）且历史非空，裁掉历史末条
      （该行重放时会再次记录，避免重复）
   3. 组装 GameStateSnapshot { currentScript, scriptPC, control, variables, flags,
-     bgImage, characters, bgm, history, playTime }
+     bgImage, characters, layeredScripts, bgm, history, playTime }
      // control = interpreter.getControlState()，保存 ifStack / callStack
+     // layeredScripts = script.getLayeredImageScripts()
   4. 取当前对话文本截取（≤30字）作为 slotLabel
   5. 构建 SaveData { version, timestamp, thumbnail, slotLabel, gameState }
-  6. storage.setItem(`save_${slot}`, JSON.stringify(saveData))  // IndexedDB 优先，降级 localStorage
+  6. storage.setItem(`save_${slot}`, JSON.stringify(saveData))
+     // LocalStorageProvider（同步 StorageProvider 契约）；存储不可用时写空操作
   （thumbnail 由 UIManager 在打开存档页前抓帧、经 saveGame(slot, thumbnail) 注入；
     playTime 尚未累计，暂存 0）
 
@@ -1258,22 +1302,24 @@ Game.loadSlot(slot)
 
 SaveManager.restore(engine, slot):
   1. saveData = storage.getItem(`save_${slot}`)；空槽抛错，解析失败视为损坏
-  2. migrate(saveData)：校验版本，高于当前 SAVE_VERSION 抛错
-  3. 先加载并校验脚本（失败时不改写其它子系统）：
+  2. migrate(saveData)：校验 version 字段，高于当前 SAVE_VERSION(2) 抛错
+  3. 先快照分层声明注册表，清空后加载并校验脚本（任何失败整体回滚注册表）：
      a. script = await resourceManager.loadScript(gs.currentScript)
         // loadScript 命中缓存则直接返回，不重复 fetch / 解析
-     b. scriptEngine.load(gs.currentScript, script, gs.scriptPC, gs.control)
+     b. 对 gs.layeredScripts 中除 currentScript 外的脚本逐个 loadScript，
+        并 scriptEngine.registerLayeredImageScript(id, script)（只注册声明，不执行解释器）
+     c. scriptEngine.load(gs.currentScript, script, gs.scriptPC, gs.control)
         // 传入 control 恢复分支/调用栈；旧存档缺省时重建 ifStack
-        // control 非法时抛出 phase: 'load' 的错误，变量/画面/音频尚未被覆盖
+        // 指令/声明冲突或 control 非法时抛出 phase: 'load' 的错误，变量/画面/音频尚未被覆盖
   4. 再恢复其余子系统状态：
      a. variableStore.restore({ variables: gs.variables, flags: gs.flags })
-     b. ui.history.restore(gs.history)
+     b. ui.history?.restore(gs.history)
      c. renderer.setState({ bgImage: gs.bgImage, characters: gs.characters })
      d. 有 bgm → emit('audio:play', { id, type: 'bgm', loop: true }) 触发加载 buffer，
         再 audio.setState(gs.bgm)；无 bgm → emit('audio:stop', { type: 'bgm' }) + setState(null)
 ```
 
-读档的资源预加载优先走 pixi `Assets` 缓存（`Assets.cache`）与 `ResourceManager.cache`，命中则跳过网络请求。版本迁移由 `migrate(saveData)` 工具函数处理，按版本号逐级转换数据格式。
+读档的资源预加载优先走 pixi `Assets` 缓存（`Assets.cache`）与 `ResourceManager.cache`，命中则跳过网络请求。版本迁移由 `migrate(saveData)` 工具函数处理，当前 v1 无需转换即可读取，未来按版本号逐级升级。存档后端当前是 `LocalStorageProvider`（Web Storage；不可用时静默降级），IndexedDB 尚未接入（见 §15.2）。`SaveManager.list()` 扫描 `save_<n>` 键并补齐 `slotCount`（默认 12）个空槽，损坏的槽位会被跳过；读档完成后 `game:load` 会让 `UIManager` 清掉旧对话与选项，脚本重放阻塞指令时重新填充。
 
 ---
 
@@ -1286,8 +1332,8 @@ interface Plugin {
   name: string;
   version: string;
   dependencies?: string[]; // 依赖的其他插件 name 列表
-  install(game: Game): void;
-  uninstall?(game: Game): void;
+  install(engine: VNEngine): void;
+  uninstall?(engine: VNEngine): void;
   update?(dt: number): void; // 可选逐帧更新
 }
 ```
@@ -1300,14 +1346,14 @@ PluginManager 实现 `Updatable` 并注册进 `Updater`（§3.2），pixi `ticke
 class PluginManager {
   private plugins: Map<string, Plugin>;
   private installed: Plugin[]; // 已调用 install() 的插件（拓扑排序后）
-  private game: Game;
+  private game: VNEngine;
 
-  register(plugin: Plugin): void; // 仅记录元信息，不调用 install
+  register(plugin: Plugin): void; // 仅记录元信息，不调用 install；重名抛错
   unregister(name: string): void; // 调用 uninstall() + 移除
   get(name: string): Plugin | null;
   list(): Plugin[];
 
-  // 注册所有插件后按依赖拓扑排序，依次调用 install(game)
+  // 注册所有插件后按依赖拓扑排序，依次调用 install(engine)
   loadAll(plugins: Plugin[]): void;
 
   update(dt: number): void; // 遍历 installed，调用 plugin.update?.(dt)
@@ -1320,15 +1366,15 @@ class PluginManager {
 1. register 阶段（仅记录）：
    pluginManager.register(plugin1)
    pluginManager.register(plugin2)
-   ... 或直接用 pluginManager.loadAll(config.plugins)
+   ... 或直接用 pluginManager.loadAll(config.plugins ?? [])
 
 2. loadAll 阶段（安装）：
    解析 dependencies → 拓扑排序
    → 循环依赖检测、缺失依赖报错
-   → 依次调用 plugin.install(game)
+   → 依次调用 plugin.install(engine)
 ```
 
-`Game.init()` 中调用 `loadAll(config.plugins)` 完成全部注册+安装。`register` 保留给运行时动态加载场景。
+`Game.init()` 中调用 `loadAll(config.plugins ?? [])` 完成全部注册+安装。`register` 保留给运行时动态加载场景。
 
 ### 10.3 扩展点一览
 
@@ -1345,17 +1391,16 @@ class PluginManager {
 
 ## 十一、性能优化策略汇总
 
-| 策略                  | 说明                                                        | 适用场景              |
-| --------------------- | ----------------------------------------------------------- | --------------------- |
-| **GPU 批渲染**        | pixi 自动合批 Sprite/Text/Graphics 绘制调用，减少 draw call | 立绘、粒子、大量对象  |
-| **纹理图集 / 共享帧** | 多个 `Texture` 共享同一 `TextureSource`，单张大图取 frame   | 立绘表情、spritesheet |
-| **对象池**            | 复用 SE 音轨、粒子对象                                      | 高频创建/销毁         |
-| **LRU 缓存**          | `Assets.cache` + `ResourceCache` 限制纹理/音频内存占用      | 长剧本、多资源        |
-| **pixi ticker**       | 内部用 RAF 与浏览器刷新率同步，`ticker.maxFPS` 可限帧       | 游戏循环              |
-| **deltaTime 上限**    | dt 按 1/10s 截断，防止标签页返回后跳帧                      | 所有帧逻辑            |
-| **按需/批量加载**     | `Assets.loadBundle` 按章节/场景预加载，不一次性加载全部     | 初始化/场景切换       |
-| **异步解码**          | 图片由 GPU 纹理异步上传，音频 `decodeAudioData` 异步解码    | 大尺寸 CG、长音频     |
-| **后台自停**          | 页面隐藏自动 `ticker.stop()`，恢复即续，无需手动重绘        | 页面隐藏/恢复         |
+| 策略                  | 说明                                                                                | 适用场景              |
+| --------------------- | ----------------------------------------------------------------------------------- | --------------------- |
+| **GPU 批渲染**        | pixi 自动合批 Sprite/Text/Graphics 绘制调用，减少 draw call                         | 立绘、粒子、大量对象  |
+| **纹理图集 / 共享帧** | 多个 `Texture` 共享同一 `TextureSource`，单张大图取 frame                           | 立绘表情、spritesheet |
+| **对象池**            | `AudioTrackPool` 复用 SE 音轨（默认 8 条）                                          | 高频音效              |
+| **LRU 缓存**          | `ResourceCache` 对音频/脚本按条目 LRU（默认 100 条）；纹理由 pixi `Assets` 缓存     | 长剧本、多资源        |
+| **pixi ticker**       | 内部用 RAF 与浏览器刷新率同步，`ticker.maxFPS` 可限帧                               | 游戏循环              |
+| **deltaTime 上限**    | dt 按 1/10s 截断，防止标签页返回后跳帧                                              | 所有帧逻辑            |
+| **按需/批量加载**     | `Preloader` 按 manifest 的 `scenes`/`groups` 预加载（图→音→脚本），不一次性加载全部 | 初始化/场景切换       |
+| **异步解码**          | 图片由 GPU 纹理异步上传，音频 `decodeAudioData` 异步解码                            | 大尺寸 CG、长音频     |
 
 ---
 
@@ -1374,11 +1419,12 @@ src/
 │   ├── LayerStack.ts              # 图层栈（zIndex 排序的 pixi Container）
 │   ├── ScaleManager.ts            # 缩放适配（fit|stretch|fixed）
 │   ├── CharacterRegistry.ts       # 角色生命周期（普通 Sprite / 分层 Container，show/hide/move/sprite）
-│   ├── BackgroundManager.ts       # 背景切换（新图覆盖 + 旧图淡出）
+│   ├── BackgroundManager.ts       # 背景切换（cover 铺满 + 新图覆盖 + 旧图淡出）
 │   ├── EffectManager.ts           # 画面特效调度（shake/flash/snow/rain）
 │   ├── spriteResolver.ts          # 立绘/背景纹理解析链（图集帧 → 散图）
 │   ├── transitions.ts             # 转场名解析（parseTransition）+ fade/slide/zoom → tween 组合
 │   ├── tween.ts                   # 补间引擎（由 Renderer.update(dt) 驱动）
+│   ├── thumbnail.ts               # 整屏抓帧生成 JPEG data URL 缩略图
 │   └── effects/                   # 画面特效实现（自定义 pixi Container）
 │       ├── ShakeEffect.ts
 │       ├── FlashEffect.ts
@@ -1392,11 +1438,14 @@ src/
 │   ├── Parser.ts                  # 薄封装层，parseScript() 返回 Script
 │   ├── ScriptEngine.ts            # 脚本引擎（Interpreter 门面，脚本由资源系统解析并缓存）
 │   ├── LayeredImageRegistry.ts    # @layeredImage 声明注册表（跨脚本累积/快照回滚）
-│   ├── VariableStore.ts            # 变量与旗标存储
+│   ├── VariableStore.ts           # 变量与旗标存储
+│   ├── ExpressionEvaluator.ts     # 表达式求值与真假判断
 │   ├── Interpreter.ts             # 脚本解释器
 │   ├── CommandRegistry.ts         # 命令注册表
+│   ├── errors.ts                  # VNScriptError（解析/加载/运行时统一错误类型）
 │   └── commands/                  # 内置命令实现
 │       ├── index.ts               # 注册入口（registerBuiltinCommands）
+│       ├── schema.ts              # 参数类型匹配与校验（matchArgs / 值匹配器）
 │       ├── utils.ts               # 共享参数解析工具（时长/位置参数/字面量）
 │       ├── state.ts               # 变量与旗标命令
 │       ├── presentation.ts        # 背景/角色/音频/画面特效命令
@@ -1408,14 +1457,14 @@ src/
 │   └── AudioTrackPool.ts          # 音轨池
 │
 ├── resource/                      # 资源管理
-│   ├── ResourceManager.ts         # 资源管理器（pixi Assets 门面）
+│   ├── ResourceManager.ts         # 资源管理器（pixi Assets 门面，分层图层预加载）
 │   ├── AssetLoader.ts             # 加载适配器（image→Texture / audio→ArrayBuffer / script→string）
-│   ├── ResourceCache.ts           # LRU缓存
+│   ├── ResourceCache.ts           # LRU 缓存
 │   └── Preloader.ts               # 预加载器
 │
 ├── ui/                            # UI 组件（pixi Container + 手写控件）
-│   ├── UIComponent.ts             # UI组件基类（extends pixi Container）
-│   ├── UIManager.ts               # UI门面（持有对话核心与三个全屏页，open/close/confirm）
+│   ├── UIComponent.ts             # UI 组件基类（extends pixi Container）
+│   ├── UIManager.ts               # UI 门面（对话核心 / 快捷栏 / 三个全屏页 / 确认框 / 历史）
 │   ├── DialogueBox.ts             # 对话框（富文本分段 + 打字机）
 │   ├── ChoicePanel.ts             # 选项面板
 │   ├── MenuBar.ts                 # 右下角快捷栏（ui:open 入口）
@@ -1423,11 +1472,14 @@ src/
 │   ├── SaveLoadMenu.ts            # 存档/读档页（缩略图卡片网格 + ScrollView）
 │   ├── SettingsMenu.ts            # 设置菜单（音量/文字速度 Slider + Toggle）
 │   ├── HistoryView.ts             # 对话历史（ScrollView）
+│   ├── DialogueHistory.ts         # 对话历史缓冲（订阅 script:say，供 HistoryView 读取）
 │   ├── ConfirmDialog.ts           # 确认弹窗（模态 backdrop）
 │   ├── overlay.ts                 # 面板共用绘制助手（backdrop/panel/button）
 │   ├── richtext.ts                # 富文本分段（纯函数）
 │   ├── textLayout.ts              # 文本布局（纯函数）
 │   ├── typewriter.ts              # 打字机状态机（纯逻辑）
+│   ├── theme.ts                   # UI 主题令牌、默认主题与深合并
+│   ├── uiLayout.ts                # 屏幕空间 UI 缩放/紧凑度布局计算
 │   └── controls/                  # 通用控件（纯手写，不使用 @pixi/ui）
 │       ├── Slider.ts              # 横向滑动条
 │       ├── Toggle.ts              # 两态开关
@@ -1443,43 +1495,49 @@ src/
 │   ├── SaveManager.ts             # 存档管理器
 │   └── SaveStorage.ts             # 存储后端（StorageProvider + LocalStorageProvider）
 │
+├── game/                          # 演示入口专用逻辑
+│   ├── demoManifest.ts            # 演示剧本的资源清单
+│   ├── designResolution.ts        # 启动期设计分辨率选择（触摸小屏 640×360）
+│   └── fullscreenHint.ts          # 触摸横屏全屏引导条
+│
 ├── types/                         # 共享类型定义
 │   ├── engine.ts                  # 引擎核心类型
 │   ├── script.ts                  # 脚本相关类型
 │   ├── resource.ts                # 资源相关类型
 │   ├── save.ts                    # 存档相关类型
+│   ├── text.ts                    # 富文本/打字机/文本布局类型
 │   └── events.ts                  # 事件类型定义
 │
 ├── utils/                         # 工具函数
-│   ├── APIHelper.ts               # DOM/全局 API 唯一访问 seam（见下方契约）
-│   ├── easing.ts                  # 缓动函数集
-│   ├── objectPool.ts              # 通用对象池
-│   ├── lruCache.ts                # 通用LRU缓存
-│   └── asyncQueue.ts              # 异步队列（并发控制）
+│   ├── APIHelper.ts               # DOM/全局 API 访问 seam（见下方契约）
+│   └── easing.ts                  # 缓动函数集
 │
 ├── main.ts                        # 入口
 ```
 
-**DOM / 全局 API 访问契约：** 业务代码一律经 `src/utils/APIHelper.ts` 访问 `window` / `document` / `localStorage` / `requestAnimationFrame` / `performance` / `ResizeObserver` / `matchMedia` / `visualViewport`，不直接引用，以保证 node / SSR / 隐私模式下的兼容性，并让测试用 `vi.stubGlobal` 集中打桩。该模块以具名函数导出，附带的降级语义：
+**DOM / 全局 API 访问契约：** 业务代码原则上经 `src/utils/APIHelper.ts` 访问 `window` / `document` / `localStorage` / `requestAnimationFrame` / `performance` / `ResizeObserver` / `matchMedia` / `visualViewport`，不直接引用，以保证 node / SSR / 隐私模式下的兼容性，并让测试用 `vi.stubGlobal` 集中打桩。当前例外：`src/main.ts` 在 DEV 下把引擎挂到 `window.__vnGame` 供控制台调试；`SaveLoadMenu` 在浏览器端用 `document` / `Image` 解码缩略图 data URL（node 测试环境跳过）。该模块以具名函数导出，附带的降级语义：
 
-| 函数                      | 语义                                                                                                                                   |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `createAudioContext()`    | 建 `AudioContext`（含 `webkitAudioContext` 回落）；均为缺时抛 `TypeError`                                                              |
-| `getStorage()`            | 返回 Web Storage；不可用（缺失/访问抛错）→ `null`                                                                                      |
-| `getDevicePixelRatio()`   | 无 `window` → `1`                                                                                                                      |
-| `getElementById(id)`      | 无 `document` → `null`                                                                                                                 |
-| `getViewportSize()`       | `{ innerWidth, innerHeight }`；无 `window` → `{ 0, 0 }`                                                                                |
-| `getParentElement(el)`    | 返回 `parentElement`；非 DOM 节点或无父节点 → `null`                                                                                   |
-| `getElementSize(el)`      | `{ clientWidth, clientHeight }`；缺失或任一维 ≤ 0 → `null`                                                                             |
-| `matchesMediaQuery(q)`    | `window.matchMedia(q).matches`；无 `matchMedia` → `false`                                                                              |
-| `observeViewport(t,cb)`   | 订阅 ResizeObserver / window resize、orientationchange、load、pageshow / visualViewport / DPR；返回幂等 teardown，无 `window` → 空操作 |
-| `now()`                   | `performance.now()`；无 `performance` → `Date.now()`                                                                                   |
-| `requestFrame(cb)`        | 无 `requestAnimationFrame` → **抛描述性 `Error`**（不回落 `setTimeout`）                                                               |
-| `cancelFrame(handle)`     | 无 `cancelAnimationFrame` → 空操作                                                                                                     |
-| `isFullscreen()`          | 无 `document` → `false`                                                                                                                |
-| `isFullscreenSupported()` | 无 `document` 或缺 `requestFullscreen` → `false`                                                                                       |
-| `setFullscreen(on)`       | 无 `document` 或不支持 → 空操作；拒绝的 Promise 一律 `.catch` 吞掉                                                                     |
-| `observeFullscreen(cb)`   | 订阅 `fullscreenchange`；返回幂等 teardown，无 `document` → 空操作                                                                     |
+| 函数                      | 语义                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createAudioContext()`    | 建 `AudioContext`（含 `webkitAudioContext` 回落）；均为缺时抛 `TypeError`                                                                                |
+| `getStorage()`            | 返回 Web Storage；不可用（缺失/访问抛错）→ `null`                                                                                                        |
+| `getDevicePixelRatio()`   | 无 `window` → `1`                                                                                                                                        |
+| `getElementById(id)`      | 无 `document` → `null`                                                                                                                                   |
+| `getViewportSize()`       | `{ innerWidth, innerHeight }`；无 `window` → `{ 0, 0 }`                                                                                                  |
+| `getDocumentSize()`       | `documentElement.clientWidth/clientHeight`；无 `document` 或根元素 → `{ 0, 0 }`                                                                          |
+| `getVisualViewportSize()` | `visualViewport.width/height`；不可用 → `{ 0, 0 }`                                                                                                       |
+| `getParentElement(el)`    | 返回 `parentElement`；非 DOM 节点或无父节点 → `null`                                                                                                     |
+| `getElementSize(el)`      | `{ clientWidth, clientHeight }`；缺失或任一维 ≤ 0 → `null`                                                                                               |
+| `matchesMediaQuery(q)`    | `window.matchMedia(q).matches`；无 `matchMedia` → `false`                                                                                                |
+| `observeViewport(t,cb)`   | 订阅 ResizeObserver(宿主) / window resize、orientationchange、load、pageshow / visualViewport.resize / DPR 变化；返回幂等 teardown，无 `window` → 空操作 |
+| `now()`                   | `performance.now()`；无 `performance` → `Date.now()`                                                                                                     |
+| `requestFrame(cb)`        | 无 `requestAnimationFrame` → **抛描述性 `Error`**（不回落 `setTimeout`）                                                                                 |
+| `cancelFrame(handle)`     | 无 `cancelAnimationFrame` → 空操作                                                                                                                       |
+| `scheduleFrame(cb)`       | 下一帧执行一次；无 rAF 时同步执行回调并返回空取消函数（用于合并视口事件）                                                                                |
+| `isFullscreen()`          | 无 `document` → `false`                                                                                                                                  |
+| `isFullscreenSupported()` | 无 `document` 或缺 `requestFullscreen` → `false`                                                                                                         |
+| `setFullscreen(on)`       | 无 `document` 或不支持 → 空操作；拒绝的 Promise 一律 `.catch` 吞掉                                                                                       |
+| `observeFullscreen(cb)`   | 订阅 `fullscreenchange`；返回幂等 teardown，无 `document` → 空操作                                                                                       |
 
 `requestFrame` 刻意**不**回落到 `setTimeout`：缺 rAF 的环境本就跑不了帧循环，静默空转会把 node 进程钉住。`LocalStorageProvider`（`save/SaveStorage.ts`）经 `getStorage()` 取存储，不可用时静默降级（读→`null`、写空操作、`keys()`→`[]`）。
 
@@ -1497,7 +1555,7 @@ src/
   → Interpreter.step()
     → CommandRegistry.execute(cmd, ctx)
       → 例如 SayCommand:
-        → EventBus 发送 'script:say' { speaker, text, voice?, speed?, mode? }
+        → EventBus 发送 'script:say' { speaker, text, mode, voice?, speed? }
         → DialogueBox（UI 子系统）订阅后逐字显示 → 完成后 state → 'waiting'
   → 循环...
 ```
@@ -1523,12 +1581,15 @@ pixi app.ticker（内部用浏览器 RAF 驱动）
 
 ```
 Game.init(config)
-  → ResourceManager.loadManifest(config.assets)
-  → Preloader.preloadScene('start')
-    → AssetLoader 并发加载图片/音频/脚本
-    → 每完成一项 → 更新进度
-    → EventBus 发送 'resource:progress'
-  → 全部完成 → EventBus 发送 'resource:ready'
+  → ResourceManager(eventBus, config.assets)
+  → preloadScripts(config.scripts):
+      for id of config.scripts:
+        script = await resourceManager.loadScript(id) // fetch → Parser → 预加载分层图层
+      仅首个脚本 → scriptEngine.load(首个脚本 id, 首个脚本)
+  → 若调用 preloadScene / loadGroup（不由 Game.init 自动触发）：
+      Preloader 按图→音→脚本顺序并发加载
+      每完成一项 → EventBus 发送 'resource:progress'
+      全部完成 → EventBus 发送 'resource:ready'
   → Game.start()
 ```
 
@@ -1541,10 +1602,10 @@ Game.init(config)
     → UIManager 覆盖确认 → Game.saveSlot(slot, thumbnail)
       （thumbnail 在打开存档页前由 captureThumbnail 抓取并缓存）
     → SaveManager.capture(engine, slot, thumbnail)
-      → 遍历各子系统收集快照（script/renderer/audio/variableStore/history）
+      → 遍历各子系统收集快照（script/renderer/audio/variableStore/history/当前对话）
       → 阻塞在 @say 上时裁掉历史末条（重放会再次记录）
-      → 组装 GameStateSnapshot → 构建 SaveData
-      → IndexedDB 持久化
+      → 组装 GameStateSnapshot（含 layeredScripts / control）→ 构建 SaveData
+      → LocalStorageProvider 持久化
     → EventBus 发送 'game:save' → UIManager 刷新存档卡片
 
 读档:
@@ -1554,12 +1615,13 @@ Game.init(config)
       → 若在运行则先 pause()
       → SaveManager.restore(engine, slot)
         → 从存储读取 SaveData（空槽/损坏/版本过新均抛错）
-        → variableStore.restore({ variables, flags })  // 变量先于脚本 load
+        → 快照/清空分层注册表，加载 currentScript 与 layeredScripts 并注册声明
+        → scriptEngine.load(currentScript, script, scriptPC, control)
+        → variableStore.restore({ variables, flags })
         → ui.history.restore(snapshot.history)
         → renderer.setState({ bgImage, characters })
         → 有 bgm：emit('audio:play') 触发加载后 audio.setState；无则 emit('audio:stop')
-        → scriptEngine.load(currentScript, await resourceManager.loadScript(currentScript), scriptPC)
-      → EventBus 发送 'game:load'
+      → EventBus 发送 'game:load'（UIManager 据此清掉旧对话/选项）
       → finally：原本在运行且当前暂停时 resume()
 ```
 
@@ -1583,6 +1645,7 @@ interface GameConfig {
   scripts: string[]; // 启动时预加载的脚本 id 列表
   assets: AssetManifest;
   plugins?: Plugin[];
+  theme?: DeepPartial<UITheme>; // 可选 UI 主题覆盖；缺省用内置暖调暗色主题
   responsive?: boolean; // 缺省：自建 canvas 为 true；传入 canvas 为 false
 }
 
@@ -1610,14 +1673,21 @@ interface EngineEvents {
   'script:say': {
     speaker: string;
     text: string;
+    mode: 'adv' | 'nvl';
     voice?: string;
     speed?: number;
-    mode?: 'adv' | 'nvl';
   };
   'script:clear': {};
   'script:choice:selected': { label: string };
   'script:wait:done': {};
   'script:end': {};
+  'script:error': {
+    message: string;
+    phase: ScriptErrorPhase;
+    script: string;
+    line?: number;
+    command?: string;
+  };
   'render:frame': { dt: number };
   'character:show': {
     id: string;
@@ -1665,6 +1735,9 @@ interface EngineEvents {
   'effect:stop': {};
   'game:save': { slot: number };
   'game:load': { slot: number };
+  'game:init': {};
+  'game:start': {};
+  'game:destroy': {};
   'game:pause': {};
   'game:resume': {};
   'game:settings': { key: keyof Settings; value: unknown }; // 逐键派发（见 §9.1）
@@ -1803,7 +1876,7 @@ interface Choice {
 interface SaveData {
   version: number; // 存档格式版本（用于迁移）
   timestamp: number; // 存档时间戳
-  thumbnail: Blob | string; // 缩略图，IndexedDB 存 Blob，localStorage 降级 base64
+  thumbnail: Blob | string; // 当前写入 JPEG data URL 字符串；Blob 预留给将来的 IndexedDB 后端
   slotLabel: string; // 存档标签（当前对话文本截取 ≤30 字）
   gameState: GameStateSnapshot;
   // 注：不含 settings —— 设置走独立持久化（见 §9.1）
@@ -1826,7 +1899,7 @@ interface GameStateSnapshot {
 
 `GameStateSnapshot.characters` 复用 `CharacterState[]`（`position: Position`），与渲染层 `RendererState` 的
 字段一致，`renderer.setState(snapshot.characters)` 可直接赋值、`tsc` 通过（此前的类型缺口已消除）。
-`thumbnail` 已接线（打开存档页前从 `app.stage` 整屏抓帧，宽 320px、按整屏比例缩放的 JPEG data URL，如 745×264 手机横屏约 320×113；包含黑边、对话框与快捷栏）；`playTime` 仍未累计。
+`thumbnail` 已接线（打开存档页前从 `app.stage` 整屏抓帧，宽 320px、按整屏比例缩放的 JPEG data URL，如 745×264 手机横屏约 320×113；包含黑边、对话框与快捷栏）；`playTime` 仍未累计。存档后端当前是 `LocalStorageProvider`（`StorageProvider` 同步契约），本地存储不可用时读为 `null`、写为空操作、槽位列表为空；IndexedDB 计划见 §15.2。
 
 ---
 
@@ -1847,10 +1920,11 @@ interface GameStateSnapshot {
 - [x] 转场特效系统（fade/slide/zoom，`renderer/transitions.ts`）
 - [x] 画面特效（震动、闪光、粒子）
 - [ ] 自动/快进模式
-- [x] 对话历史/回看（`HistoryView`，对注入的 `getEntries` 契约编程）
+- [x] 对话历史/回看（`DialogueHistory` 生产、`HistoryView` 展示，对注入的 `getEntries` 契约编程）
 - [x] 设置菜单（音量、文字速度等；`SettingsMenu`，`@pixi/ui` → 手写 Slider/Toggle）
-- [x] 设置持久化（`SettingsManager`，全局独立一份 + `game:settings` 广播；音量/文字速度/字号/全屏已接线）
-- [x] 存读档页与确认弹窗（`SaveLoadMenu` / `ConfirmDialog`；`SaveManager` 已接线，缩略图已接入，历史生产链路仍待 M5）
+- [x] 设置持久化（`SettingsManager`，全局独立一份 + `game:settings` 广播；音量/文字速度/字号/全屏已接线，其中 `fontSize` 不入存储）
+- [x] 存读档页与确认弹窗（`SaveLoadMenu` / `ConfirmDialog`；`SaveManager` 已接线，缩略图与历史记录均已接入）
+- [ ] 页面隐藏时自动暂停循环（`ticker.stop`）
 - [ ] 多语言支持
 - [ ] IndexedDB 存档
 
@@ -1874,12 +1948,12 @@ interface GameStateSnapshot {
 | UI 方案    | pixi `Container` 组件 + 手写通用控件        | 帧同步一致，无 DOM 布局抖动；控件轻量可测，免额外依赖 |
 | 音频方案   | Web Audio API                               | 精确控制，多音轨混音                                  |
 | 脚本格式   | 自定义 `.vns`                               | 简洁，面向 VN 场景优化                                |
-| 状态管理   | 引擎内置 GameState                          | 框架无关，可直接序列化                                |
+| 状态管理   | 各子系统分散持有，`SaveManager` 汇总快照    | 不设集中 GameState，子系统可独立测试与序列化          |
 | 资源加载   | pixi `Assets`（`AssetManifest` 为真源）     | 统一纹理缓存/图集/加载进度，Audio 走 fetch+解码       |
 | 转场/特效  | 基于 ticker 的 tween + 自定义 `Container`   | 无需额外动画库，对齐现有 `EasingFn`                   |
 | 通信方式   | EventBus                                    | 模块解耦，可测试                                      |
 | 资源解码   | pixi `Assets` 异步上传为 GPU 纹理           | 图片异步解码，不阻塞主线程                            |
-| 存档格式   | JSON + IndexedDB                            | 可读可迁移，容量大                                    |
+| 存档格式   | JSON + Web Storage（LocalStorageProvider）  | 同步简单可读；IndexedDB 预留容量扩展                  |
 | 设置持久化 | 全局独立一份（`settings` 单键），不入存档槽 | 玩家设置跨存档生效，不随读档回退（§9.1）              |
 | DOM 访问   | 统一经 `utils/APIHelper.ts`                 | node/SSR/隐私模式降级确定，测试集中打桩（§12）        |
 | 模块化     | 引擎纯 TS                                   | 可测试，可移植                                        |

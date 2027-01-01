@@ -50,7 +50,8 @@ export function migrate(raw: unknown): SaveData {
  * 之后），因此阻塞在 `@say`/`@choice`/`@wait` 上时读档会重放该命令；`@wait`
  * 会重新计满整个时长。`control` 一并保存分支状态与调用栈，读档可在 `@if` 块内、
  * `@call` 子流程内继续。旧存档没有 `control`：可重建未闭合的 `@if`，但落在活动
- * `@call` 内时无法恢复返回地址。thumbnail/playTime 尚未接线，暂存空值。
+ * `@call` 内时无法恢复返回地址。`thumbnail` 由调用方传入（缺省空串）；
+ * `playTime` 尚未累计，暂存 0。
  */
 class SaveManager implements ISaveManager {
   private readonly storage: StorageProvider;

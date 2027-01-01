@@ -64,12 +64,14 @@
 - 转场名只认 `fade`、`slide`、`slideL`、`slideR`、`zoom`、`none`。脚本里写其他名字会作为参数错误报错；渲染层收到未知名字时仍按直切处理。
 - 缓动名只认 `linear`、`ease`、`easeIn`、`easeOut`、`easeInOut`。脚本里写其他名字会报错；渲染层收到未知名字时回退 `linear`。
 - `@flash` 同时写位置时长和 `duration=` 会报错。
-- `@playBgm` / `@playAmbient` 都支持 `loop`、`once` 和 `loop=N`。
+- `@playBgm` / `@playAmbient` 都接受 `loop`、`once` 和 `loop=N`，但 `loop=N` 目前只在 `@playBgm` 生效，`@playAmbient` 会忽略它（环境音只按 `loop`/`once` 播放）。
 
 分层立绘（`@layeredImage`）的约束：
 
-- 所有图层必须是同尺寸画布，且资源必须登记在 manifest 的 `images` 中；不支持用 spritesheet 帧做图层。
+- 所有图层必须是同尺寸画布，且资源必须登记在 manifest 的 `images` 中；不支持用 spritesheet 帧做图层。加载脚本时会预加载全部图层：未知资源 id、声明 id 与已有角色资源 id 冲突会报错，图层尺寸不一致只警告。
 - 没有图层偏移、条件图层或组内多选；同一组同时只能显示一个变体。
+- 声明块的结构错误在解析阶段报错（如空块、组没有变体、`default` 不是组内变体、组/变体/预设重名、预设引用未知组或无效变体、组名为 `sprite`/`transition`/`duration`）。预设名不能与转场名（`fade`/`slide`/`slideL`/`slideR`/`zoom`/`none`）重名，也会在解析阶段报错。
+- 同一脚本内重复声明同一角色 id 在解析阶段报错；不同脚本声明同一 id 在加载阶段报错。
 - 声明所在的脚本必须先于使用加载。否则 `@show` 会按普通角色处理并报资源缺失；推荐把角色声明集中放在入口脚本。
 - 读档会按存档里的 `layeredScripts` 重新注册声明；如果声明脚本或图层图片已被删除，对应角色无法重建。
 
