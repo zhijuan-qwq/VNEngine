@@ -4,7 +4,7 @@ import type { ControlState } from './script';
 export interface SaveData {
   version: number;
   timestamp: number;
-  thumbnail: Blob | string; // IndexedDB 存 Blob，localStorage 降级 base64
+  thumbnail: Blob | string; // 当前写入 JPEG data URL 字符串；Blob 预留给将来的 IndexedDB 后端
   slotLabel: string;
   gameState: GameStateSnapshot;
 }

@@ -118,7 +118,7 @@ uninitialized ──(init)──→ ready ──(start)──→ running
 7. 创建 Renderer({ stage: app.stage, eventBus, resource, width, height, scaleMode, layeredImages })
                                               // 构建 sceneRoot（ScaleManager 目标）→ viewport(mask) → LayerStack，
                                               // 以及屏幕空间 uiLayer；订阅 bg/character/effect 事件
-7a. 若 config.responsive !== false：测量 canvas 宿主尺寸，
+7a. 若 responsive 为真（config.responsive ?? config.canvas === undefined）：测量 canvas 宿主尺寸，
     调用 app.renderer.resize(cssW, cssH, dpr) + renderer.resize({ width, height })
     应用画布尺寸与场景缩放，随后注册视口监听（resize/orientation/ResizeObserver/DPR/fullscreenchange）
 8. 创建 InputManager(eventBus, { width, height, toLogical, isTypewriterBusy })
@@ -523,7 +523,7 @@ ScaleManager（构造注入 target: Container，即 sceneRoot）
 └── toLogical(global: Point): Point      // 屏幕坐标 → 场景逻辑坐标（供输入层）
 ```
 
-实现要点：`sceneRoot.scale` 统一缩放 + 居中偏移（letterbox），`app.stage` 保持单位变换；`app.screen` 取实际容器（canvas CSS）尺寸；输入层用 `sceneRoot.toLocal(e.global)` 得到场景逻辑坐标，逻辑与渲染共享同一换算。构造时会先按逻辑分辨率做一次 `update`。Game 在视口变化（window resize / orientationchange / load / pageshow / ResizeObserver / visualViewport / DPR / fullscreenchange）时先调用 `app.renderer.resize(cssW, cssH, dpr)`——PixiJS v8 中一次调用同时更新 backing store、canvas 内联尺寸与 `app.screen`——再调用 `renderer.resize({ width, height })` 触发场景缩放；随后 `ui.resize(viewport, sceneFrame)` 重排屏幕空间 UI（宽度对齐画面），并把返回的虚拟尺寸交给 `input.setSize`。尺寸与 DPR 均未变化时跳过。多个事件经 `requestAnimationFrame` 合并，每帧最多应用一次；`fullscreenchange` 也调度一次重测。测量顺序为 canvas 宿主 → `documentElement` → `visualViewport` → 窗口，宿主依赖 `100dvh`，全屏切换瞬间为 0 时有兜底；尺寸取整。`load`/`pageshow` 用于移动端：布局和动态视口可能在 init 之后才稳定，且不一定伴随 resize。场景逻辑分辨率运行期不变，因此场景只改变 `sceneRoot` 变换；场景另由 viewport 上的逻辑尺寸遮罩裁剪（见 §4.1），保证溢出内容不进入 letterbox 黑边。`config.responsive === false` 时不建立任何监听，保持固定画布行为，UI 也不做屏幕空间重排。
+实现要点：`sceneRoot.scale` 统一缩放 + 居中偏移（letterbox），`app.stage` 保持单位变换；`app.screen` 取实际容器（canvas CSS）尺寸；输入层用 `sceneRoot.toLocal(e.global)` 得到场景逻辑坐标，逻辑与渲染共享同一换算。构造时会先按逻辑分辨率做一次 `update`。Game 在视口变化（window resize / orientationchange / load / pageshow / ResizeObserver / visualViewport / DPR / fullscreenchange）时先调用 `app.renderer.resize(cssW, cssH, dpr)`——PixiJS v8 中一次调用同时更新 backing store、canvas 内联尺寸与 `app.screen`——再调用 `renderer.resize({ width, height })` 触发场景缩放；随后 `ui.resize(viewport, sceneFrame)` 重排屏幕空间 UI（宽度对齐画面），并把返回的虚拟尺寸交给 `input.setSize`。尺寸与 DPR 均未变化时跳过。多个事件经 `requestAnimationFrame` 合并，每帧最多应用一次；`fullscreenchange` 也调度一次重测。测量顺序为 canvas 宿主 → `documentElement` → `visualViewport` → 窗口，宿主依赖 `100dvh`，全屏切换瞬间为 0 时有兜底；尺寸取整。`load`/`pageshow` 用于移动端：布局和动态视口可能在 init 之后才稳定，且不一定伴随 resize。场景逻辑分辨率运行期不变，因此场景只改变 `sceneRoot` 变换；场景另由 viewport 上的逻辑尺寸遮罩裁剪（见 §4.1），保证溢出内容不进入 letterbox 黑边。`responsive` 缺省由 canvas 决定：未传 canvas（引擎自建）时开启，传入 canvas 时关闭；为 `false` 时不建立任何监听，保持固定画布行为，UI 也不做屏幕空间重排。
 
 **UI 屏幕空间缩放（与场景解耦）：** UIManager 自管一套变换，规则见 `src/ui/uiLayout.ts`：
 
@@ -1366,7 +1366,7 @@ class PluginManager {
 1. register 阶段（仅记录）：
    pluginManager.register(plugin1)
    pluginManager.register(plugin2)
-   ... 或直接用 pluginManager.loadAll(config.plugins)
+   ... 或直接用 pluginManager.loadAll(config.plugins ?? [])
 
 2. loadAll 阶段（安装）：
    解析 dependencies → 拓扑排序
@@ -1374,7 +1374,7 @@ class PluginManager {
    → 依次调用 plugin.install(engine)
 ```
 
-`Game.init()` 中调用 `loadAll(config.plugins)` 完成全部注册+安装。`register` 保留给运行时动态加载场景。
+`Game.init()` 中调用 `loadAll(config.plugins ?? [])` 完成全部注册+安装。`register` 保留给运行时动态加载场景。
 
 ### 10.3 扩展点一览
 
