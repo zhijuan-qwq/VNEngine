@@ -8,7 +8,9 @@ VNEngine — 基于 TypeScript + PixiJS v8 的视觉小说引擎。架构文档�
 
 ```bash
 npm run dev          # 开发服务器 (Vite)
-npm run build        # 构建：先 tsc 类型检查，再 vite build
+npm run build        # 构建：先生成解析器，再 tsc 类型检查，最后 vite build
+npm run build:parser # 由 grammar.pegjs 生成 parser.js
+npm run build:manifest # 生成资源清单（tools/buildManifest.ts）
 npm run preview      # 预览构建产物
 npm run lint         # ESLint 检查
 npm run format       # Prettier 格式化
